@@ -12,3 +12,4 @@ export * from "./shared.js";
 export * from "./discovery.js";
 export * from "./instances.js";
 export * from "./actions.js";
+export * from "./metrics.js";

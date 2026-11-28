@@ -16,7 +16,10 @@ import {
     DevRunner,
     DEFAULT_HOME,
     DEV_METHODS,
+    METRICS_METHODS,
+    MetricsManager,
     buildSnapshot,
+    targetsOfSnapshot,
     cdpUrl,
     devLogDir,
     discoverAppsIn,
@@ -41,6 +44,15 @@ const runner = new DevRunner(devLogDir());
 /** 仓库根：从产物目录往上找到带 `.git` 的那一层（worktree / 主仓都能命中） */
 export const REPO_ROOT = repoRootOf();
 
+/**
+ * 本机指标库（VictoriaMetrics）：生命周期由 dev 管，存储在本仓 `build/metrics/`
+ * （被 .gitignore 收；换 worktree 不串数据）。UI 的「监控」页只调这层方法。
+ */
+const metricsManager = new MetricsManager({
+    rootDir: join(REPO_ROOT, "build", "metrics"),
+    log: (line) => console.log(line),
+});
+
 /** 静态发现的结果（每次 snapshot 都重扫：新加 app.yaml / 新开 worktree 立刻出现） */
 interface Discovery {
     readonly worktrees: ReturnType<typeof listWorktrees>;
@@ -62,7 +74,10 @@ interface Discovery {
 function extraRepoRoots(): string[] {
     const env = process.env["DIY_DEV_EXTRA_REPOS"];
     if (env !== undefined && env !== "") {
-        return env.split(":").map((x) => x.trim()).filter((x) => x !== "");
+        return env
+            .split(":")
+            .map((x) => x.trim())
+            .filter((x) => x !== "");
     }
     const sibling = join(REPO_ROOT, "..", "diy");
     return existsSync(join(sibling, "apps")) ? [sibling] : [];
@@ -93,7 +108,7 @@ function builtOf(worktree: string): boolean {
 
 export function snapshot(): DevSnapshot {
     const found = discover();
-    return buildSnapshot(found.worktrees, {
+    const snap = buildSnapshot(found.worktrees, {
         repoRoot: REPO_ROOT,
         worktrees: found.worktrees,
         repoOf: (worktree) => found.repoByWorktree.get(worktree) ?? REPO_ROOT,
@@ -105,6 +120,10 @@ export function snapshot(): DevSnapshot {
         memOf: memoryOf,
         registry: registryDir(),
     });
+    // 快照是 UI 的 1s 心跳：顺手把「哪些实例现在有 /metrics」同步给 VM（内部 2s 去重）。
+    // fire-and-forget：抓取目标同步失败不能影响实例列表。
+    void metricsManager.syncTargets(targetsOfSnapshot(snap)).catch(() => undefined);
+    return snap;
 }
 
 /** 解析 `(worktree, app, launch)` 三元组，拿到静态声明（找不到 = 参数不对） */
@@ -127,7 +146,13 @@ export function startLaunch(ref: LaunchRef): {
     reason: string;
 } {
     const resolved = resolveLaunch(ref);
-    if (resolved === null) return { ok: false, pid: null, logFile: "", reason: `没有这个 launch：${ref.app}.${ref.launch}` };
+    if (resolved === null)
+        return {
+            ok: false,
+            pid: null,
+            logFile: "",
+            reason: `没有这个 launch：${ref.app}.${ref.launch}`,
+        };
     const started = runner.start({
         key: launchKey(ref.worktree, ref.app, ref.launch),
         appDir: resolved.app.dir,
@@ -151,16 +176,21 @@ export function startLaunch(ref: LaunchRef): {
     };
 }
 
-export async function stopLaunch(ref: LaunchRef & { pid?: number }): Promise<{ ok: boolean; killed: number[]; forced: boolean; reason: string }> {
+export async function stopLaunch(
+    ref: LaunchRef & { pid?: number },
+): Promise<{ ok: boolean; killed: number[]; forced: boolean; reason: string }> {
     const resolved = resolveLaunch(ref);
-    if (resolved === null) return { ok: false, killed: [], forced: false, reason: `没有这个 launch：${ref.app}.${ref.launch}` };
+    if (resolved === null)
+        return {
+            ok: false,
+            killed: [],
+            forced: false,
+            reason: `没有这个 launch：${ref.app}.${ref.launch}`,
+        };
     const key = launchKey(ref.worktree, ref.app, ref.launch);
     // 多实例（lab/1、lab/2）：带上 pid 就精确杀那一份；不带就按 launch 找第一份
     const records = readRecords(registryDir());
-    const record =
-        typeof ref.pid === "number"
-            ? (records.find((item) => item.pid === ref.pid) ?? null)
-            : recordOf(ref);
+    const record = typeof ref.pid === "number" ? (records.find((item) => item.pid === ref.pid) ?? null) : recordOf(ref);
     if (record === null && !runner.starting().has(key)) {
         return { ok: false, killed: [], forced: false, reason: "该 launch 没有在运行" };
     }
@@ -229,7 +259,12 @@ export function openTarget(args: unknown): { ok: boolean; reason: string } {
  * 不依赖某个 launch），此时 session key 用 `launch=""`，与任何具体 launch 互不干扰。
  */
 export function runBuild(args: unknown): ReturnType<DevRunner["run"]> {
-    const input = (args ?? {}) as { worktree?: unknown; app?: unknown; launch?: unknown; command?: unknown };
+    const input = (args ?? {}) as {
+        worktree?: unknown;
+        app?: unknown;
+        launch?: unknown;
+        command?: unknown;
+    };
     if (typeof input.worktree !== "string" || typeof input.app !== "string" || !isBuildCommand(input.command)) {
         throw new Error(`run 参数不合法（要 worktree + app + 白名单命令）：${JSON.stringify(args)}`);
     }
@@ -245,6 +280,29 @@ export function revealCdp(ref: LaunchRef): { ok: boolean; reason: string } {
     const url = cdpUrl(record?.port ?? null);
     if (url === null) return { ok: false, reason: "该实例没有可用的调试端口（未就绪 / 未注册）" };
     return openPath(url, "finder");
+}
+
+/**
+ * dev 启动即采集：VictoriaMetrics 默认就跟 dev 一起起来，不再要求人先跑 `metrics start`。
+ *
+ * 延后 800ms：先让窗口/页面起来，下载与启动在后台；失败只记日志（界面里仍有手动启动按钮），
+ * 绝不能因为监控起不来拖垮 dev。`DIY_DEV_METRICS=0` 可关（测试 / 压测）。
+ */
+if (process.env["VITEST"] === undefined && process.env["DIY_DEV_METRICS"] !== "0") {
+    setTimeout(() => {
+        void metricsManager
+            .start()
+            .then(async (status) => {
+                await metricsManager.syncTargets(targetsOfSnapshot(snapshot()));
+                console.log(`[metrics] 已自动启动：${status.vmuiUrl}`);
+            })
+            .catch((error: unknown) => {
+                console.warn(
+                    "[metrics] 自动启动失败（界面里仍可手动启动）：",
+                    error instanceof Error ? error.message : String(error),
+                );
+            });
+    }, 800);
 }
 
 /** 主进程页面插件（workbench 的 `pages` 形状） */
@@ -269,6 +327,23 @@ export const page: PageContribution = {
         [DEV_METHODS.revealCdp]: (args) => revealCdp(args as LaunchRef),
         /** devtools 插件代理（##518）：把插件要的方法名透传给目标实例的 rpc 端口 */
         trafficCall: (args) => trafficCall(args as Parameters<typeof trafficCall>[0]),
+        // ── 本机指标库（VictoriaMetrics）────────────────────────────────
+        [METRICS_METHODS.status]: () => metricsManager.status(),
+        [METRICS_METHODS.start]: async () => {
+            await metricsManager.start();
+            await metricsManager.syncTargets(targetsOfSnapshot(snapshot()));
+            return metricsManager.status();
+        },
+        [METRICS_METHODS.stop]: async () => metricsManager.stop(),
+        [METRICS_METHODS.open]: async (args) => {
+            const which = (args as { which?: unknown } | undefined)?.which;
+            const status = await metricsManager.status();
+            if (which === "data") return openPath(status.dataDir, "finder");
+            if (which === "log") return openPath(status.logFile, "finder");
+            if (which === "metrics") return openPath(status.metricsUrl, "finder");
+            if (which === "api") return openPath(status.apiUrl, "finder");
+            return openPath(status.vmuiUrl, "finder");
+        },
     },
 };
 

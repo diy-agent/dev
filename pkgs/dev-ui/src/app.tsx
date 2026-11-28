@@ -109,7 +109,7 @@ function usePersisted<T>(key: string, initial: T, parse: (raw: string) => T, dum
     return [value, update];
 }
 
-const BTN = "rounded-md border border-outline px-2 py-[1px] text-[11px] hover:bg-surface-high disabled:opacity-40";
+export const BTN = "rounded-md border border-outline px-2 py-[1px] text-[11px] hover:bg-surface-high disabled:opacity-40";
 const DANGER = `${BTN} border-error/60 text-error hover:bg-error/10`;
 
 // ── 侧栏 ────────────────────────────────────────────────────────────
@@ -343,7 +343,7 @@ function Sidebar(props: { ctx: UiContext; selection: Selection; onSelect: (sel: 
 
 // ── 详情：卡与动作 ──────────────────────────────────────────────────
 
-function Card(props: { title: string; right?: ReactNode; children: ReactNode }) {
+export function Card(props: { title: string; right?: ReactNode; children: ReactNode }) {
     return (
         <section className="rounded-lg border border-outline bg-surface-low p-2">
             <header className="mb-1 flex items-baseline gap-2">
@@ -355,7 +355,7 @@ function Card(props: { title: string; right?: ReactNode; children: ReactNode }) 
     );
 }
 
-function KV(props: { label: string; value: ReactNode }) {
+export function KV(props: { label: string; value: ReactNode }) {
     return (
         <div className="grid grid-cols-[72px_1fr] gap-x-3 text-[11px]">
             <span className="text-on-surface-variant">{props.label}</span>

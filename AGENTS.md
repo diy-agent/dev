@@ -65,6 +65,8 @@
 ./sha.sh build      # dev-ref / dev-core / dev-page 编 lib
 ./sha.sh exec <cmd> # 在每个 workspace 里跑一条命令（如 ./sha.sh exec npx tsc -p tsconfig.json）
 ./sha.sh dev ...    # tsx 跑源码（cwd 即作用域）
+./sha.sh metrics ... # 本机指标库 VictoriaMetrics（dev 启动自动拉起）：status --json / query / open（见 docs/metrics.md）
+./sha.sh link      # 把 apps/dev 的 bin `dev` link 到全局（之后任意目录 `dev` 起启动器）
 ```
 
 单包命令也可直接进目录用 `./sha.sh check|test|build`；dev 启动器：

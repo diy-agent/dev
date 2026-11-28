@@ -31,12 +31,13 @@ APP_YAML="$APP_DIR/app.yaml"
 MAIN="$APP_DIR/build/app/main/index.mjs"
 
 usage() {
-  sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 # 读 app.yaml：`variants` 列 id，`launch_command <id>` 取 command
 _yaml() {
-  node -e "
+  # 在 APP_DIR 里跑：全局 `dev` 可能从任意 cwd 调用，node 要能找到本仓 node_modules 的 `yaml`
+  ( cd "$APP_DIR" && node -e "
     const { readFileSync } = require('node:fs');
     const { parse } = require('yaml');
     const [mode, id] = process.argv.slice(1);
@@ -52,7 +53,7 @@ _yaml() {
       process.exit(1);
     }
     process.stdout.write(hit.command);
-  " "$@"
+  " "$@" )
 }
 
 run_app() {

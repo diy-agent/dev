@@ -88,7 +88,21 @@ test-unit() { :; }
 # npm workspaces 把 electron 提升到仓根，所以 ROOT 传仓根而不是 app 目录），
 # 缺 dist 时 electron 会「惰性下载且无超时」把 lab 静默卡死（主仓 2026-10 实测）。
 _ensure_electron() {
-  run env DIY_ENSURE_ELECTRON_ROOT="$(_repo_root)" node "$(_main_repo)/scripts/ensure-electron.mjs" --quiet
+  # 已就绪就**什么都不跑**：`dev` 是日常启动命令，不该每次都 spawn 一个 node 去检查。
+  # path.txt 是相对 electron 包根的路径；dist 下可执行文件在 = 真正能用。
+  local root rel
+  root="$(_repo_root)"
+  if [[ -f "$root/node_modules/electron/path.txt" ]]; then
+    rel="$(cat "$root/node_modules/electron/path.txt")"
+    [[ -x "$root/node_modules/electron/dist/$rel" ]] && return 0
+  fi
+  run env DIY_ENSURE_ELECTRON_ROOT="$root" node "$(_main_repo)/scripts/ensure-electron.mjs" --quiet
+}
+
+# 本 app 的产物齐不齐（齐了就不再编：启动命令不该顺手跑 tsc / esbuild）
+_has_app_build() {
+  local d; d="$(_build_dir)"
+  [[ -f "$d/main/index.mjs" && -f "$d/preload/index.cjs" && -f "$d/renderer/index.html" && -f "$d/renderer/index.js" ]]
 }
 
 # 依赖包先编 lib：主进程按包名 import、renderer 打包读 exports，都指向 lib/*.js
@@ -146,9 +160,12 @@ _REST=()
 #   $1 = 变体（lab / staging）  $2 = 环境（development / production）
 #   DIY_DEV_HOME / DIY_DEV_NAME 由 run.* 的 --home / --name 传全局（见下）
 _run_variant() {
-  local variant="$1" env="$2"
+  local variant="$1" env="$2" force="${3:-0}"
   _ensure_electron
-  build
+  # 只有首次（产物缺失）或显式 `--build` 才编；日常 `dev` 直接起产物。
+  if ((force)) || ! _has_app_build; then
+    build
+  fi
   local d; d="$(_build_dir)"
   # 数据根：--home 显式优先；否则缺省 build/<variant>/home
   local home="${DIY_DEV_HOME:-}"
@@ -167,21 +184,21 @@ _run_variant() {
 #: 跑 lab（试验）实例：development + CDP + 副屏
 #: 用法: ./sha.sh run.lab [--home <数据根>] [--name <实例名>]
 #: 产物固定 build/app；数据根缺省 build/lab/home。再起一份就显式给 --home（新根）+ --name。
-sha.def "run.lab" --opt "--home:string::数据根（缺省 build/lab/home）" --opt "--name:string::实例自报名字" --desc "跑 lab 实例"
+sha.def "run.lab" --opt "--home:string::数据根（缺省 build/lab/home）" --opt "--name:string::实例自报名字" --opt "--build:bool:启动前强制重建" --desc "跑 lab 实例"
 run.lab() {
-  local home name
+  local home name build
   sha.parse "$@" || return $?
-  DIY_DEV_HOME="$home" DIY_DEV_NAME="$name" _run_variant lab development
+  DIY_DEV_HOME="$home" DIY_DEV_NAME="$name" _run_variant lab development "${build:-0}"
 }
 
 #: 跑 staging（预生产）实例：prod 构建 + 隔离数据根
 #: 用法: ./sha.sh run.staging [--home <数据根>] [--name <实例名>]
 #: `prod` 一词只留给真正的生产（~/.diy）；这里跑的是 prod 产物 + build/staging/home。
-sha.def "run.staging" --opt "--home:string::数据根（缺省 build/staging/home）" --opt "--name:string::实例自报名字" --desc "跑 staging 实例"
+sha.def "run.staging" --opt "--home:string::数据根（缺省 build/staging/home）" --opt "--name:string::实例自报名字" --opt "--build:bool:启动前强制重建" --desc "跑 staging 实例"
 run.staging() {
-  local home name
+  local home name build
   sha.parse "$@" || return $?
-  DIY_DEV_HOME="$home" DIY_DEV_NAME="$name" _run_variant staging production
+  DIY_DEV_HOME="$home" DIY_DEV_NAME="$name" _run_variant staging production "${build:-0}"
 }
 
 #: 弃用：等价于 `run lab`

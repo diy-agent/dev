@@ -18,11 +18,12 @@ import type {
     CommandSession,
     DevSnapshot,
     LaunchRef,
+    MetricsStatus,
     OpenMode,
     RefOverview,
     RefSyncState,
 } from "@diy-agent/dev-core/shared";
-import { DEV_METHODS, REF_METHODS } from "@diy-agent/dev-core/shared";
+import { DEV_METHODS, METRICS_METHODS, REF_METHODS } from "@diy-agent/dev-core/shared";
 
 /** 页面桥（workbench 宿主注入）：`pageId` = 本页插件 id */
 export interface PageBridge {
@@ -54,6 +55,13 @@ export interface DevClient {
     openUrl(url: string): Promise<{ ok: boolean; reason: string }>;
     /** devtools 插件代理：把插件要的方法名透传给目标实例的 rpc 端口 */
     trafficCall<T>(target: { port: number; method: string; args?: unknown }): Promise<T>;
+    /** 本机指标库（VictoriaMetrics）：生命周期 + 状态 + 打开 UI */
+    readonly metrics: {
+        status(): Promise<MetricsStatus>;
+        start(): Promise<MetricsStatus>;
+        stop(): Promise<MetricsStatus>;
+        open(which: "vmui" | "api" | "metrics" | "log" | "data"): Promise<{ ok: boolean; reason: string }>;
+    };
     /** 外部仓库域（diy.yaml 跟着 worktree 走） */
     readonly ref: {
         overview(worktree: string): Promise<RefOverview>;
@@ -74,8 +82,7 @@ async function silent(promise: Promise<unknown>): Promise<void> {
 }
 
 export function createDevClient(bridge: PageBridge, pageId = "dev"): DevClient {
-    const call = <T>(method: string, args?: unknown): Promise<T> =>
-        bridge.invoke(pageId, method, args) as Promise<T>;
+    const call = <T>(method: string, args?: unknown): Promise<T> => bridge.invoke(pageId, method, args) as Promise<T>;
 
     return {
         snapshot: () => call<DevSnapshot>(DEV_METHODS.snapshot),
@@ -90,8 +97,14 @@ export function createDevClient(bridge: PageBridge, pageId = "dev"): DevClient {
         },
         openDir: (target) => call<{ ok: boolean; reason: string }>(DEV_METHODS.open, target),
         openUrl: (url) => call<{ ok: boolean; reason: string }>(DEV_METHODS.open, { url }),
-        trafficCall: <T,>(target: { port: number; method: string; args?: unknown }): Promise<T> =>
+        trafficCall: <T>(target: { port: number; method: string; args?: unknown }): Promise<T> =>
             call<T>("trafficCall", target),
+        metrics: {
+            status: () => call<MetricsStatus>(METRICS_METHODS.status),
+            start: () => call<MetricsStatus>(METRICS_METHODS.start),
+            stop: () => call<MetricsStatus>(METRICS_METHODS.stop),
+            open: (which) => call<{ ok: boolean; reason: string }>(METRICS_METHODS.open, { which }),
+        },
         ref: {
             overview: (worktree) => call<RefOverview>(REF_METHODS.overview, { worktree }),
             add: (worktree, url) => call(REF_METHODS.add, { worktree, url }),

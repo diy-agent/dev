@@ -115,4 +115,71 @@ dev() {
   run npx tsx "$SCRIPT_DIR/pkgs/dev-ref/src/cli/index.ts" "$@"
 }
 
+#: 本机指标库 VictoriaMetrics（dev 启动自动拉起；CLI：status / targets / open / query / url）
+metrics() {
+  run npx tsx "$SCRIPT_DIR/scripts/metrics.mts" "$@"
+}
+
+# ── 全局 bin（##518 同主仓口径：npm link 到全局 PATH）────────────────────────
+# 本仓只有 apps/dev 声明了 bin（`dev`）。link 后任意目录都能 `dev` 起启动器；
+# 启动器起来会自己拉起 VictoriaMetrics，所以不需要额外记 metrics 的启动命令。
+
+_link_global_bin() {
+  local prefix
+  prefix="$(npm prefix -g)"
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) printf '%s\n' "$prefix" ;;
+    *) printf '%s\n' "$prefix/bin" ;;
+  esac
+}
+
+# 本仓各 workspace 声明的 bin 名（package.json.bin 的键；字符串形态取包名末段）
+_ws_bin_names() {
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const out = [];
+    for (const root of ["pkgs", "apps"]) {
+      if (!fs.existsSync(root)) continue;
+      for (const d of fs.readdirSync(root)) {
+        const p = path.join(root, d, "package.json");
+        if (!fs.existsSync(p)) continue;
+        const j = JSON.parse(fs.readFileSync(p, "utf8"));
+        if (!j.bin) continue;
+        if (typeof j.bin === "string") out.push(String(j.name).split("/").pop());
+        else out.push(...Object.keys(j.bin));
+      }
+    }
+    console.log(out.join("\n"));
+  '
+}
+
+#: 把各 workspace 的 bin link 到全局（本仓目前是 `dev`）
+#: 用法: ./sha.sh link
+link() {
+  local bindir name d
+  bindir="$(_link_global_bin)"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    rm -f "$bindir/$name" "$bindir/$name.cmd" "$bindir/$name.ps1"
+  done < <(_ws_bin_names)
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    ( cd "$d" && run npm link ) || return 1
+  done < <(_workspaces)
+  local names
+  names="$(_ws_bin_names | tr '\n' ' ')"
+  echo "已 link 到 ${bindir}：${names}"
+}
+
+#: 解除全局 link
+#: 用法: ./sha.sh unlink
+unlink() {
+  local d
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    ( cd "$d" && npm unlink -g >/dev/null 2>&1 ) || true
+  done < <(_workspaces)
+  echo "已解除本仓 workspace 的全局 link"
+}
+
 sha "$@"

@@ -211,6 +211,67 @@ export const DEV_METHODS = {
     revealCdp: "revealCdp",
 } as const;
 
+// ── 本机指标库（VictoriaMetrics，dev 管理生命周期） ──────────────
+
+/** VictoriaMetrics 正在抓取的一个本机实例 */
+export interface MetricsTarget {
+    readonly port: number;
+    /** 展示名：`<app>.<launch>` + 实例自报名 */
+    readonly name: string;
+    readonly app: string | null;
+    readonly launch: string | null;
+    readonly worktree: string | null;
+    readonly diyHome: string | null;
+    readonly pid: number | null;
+    /** 最近一次探测是否拿到了 `/metrics`（超时不会把已成功过的目标踢出） */
+    readonly available: boolean;
+    readonly error: string | null;
+}
+
+/** dev 管理的 VictoriaMetrics 实例状态（UI / CLI / agent 共用同一形状） */
+export interface MetricsStatus {
+    readonly running: boolean;
+    readonly pid: number | null;
+    readonly version: string | null;
+    readonly baseUrl: string;
+    readonly vmuiUrl: string;
+    readonly apiUrl: string;
+    /** VM 自己的 `/metrics`（不是应用的） */
+    readonly metricsUrl: string;
+    readonly dataDir: string;
+    readonly scrapeConfig: string;
+    readonly logFile: string;
+    readonly retention: string;
+    readonly scrapeInterval: string;
+    readonly targets: readonly MetricsTarget[];
+    readonly error: string | null;
+    /** 给 agent 的固定入口（URL + 一条可直接粘的示例） */
+    readonly agent: {
+        readonly baseUrl: string;
+        readonly mcpEnv: string;
+        readonly queryExample: string;
+    };
+}
+
+/** 指标库页的主进程方法名 */
+export const METRICS_METHODS = {
+    status: "metricsStatus",
+    start: "metricsStart",
+    stop: "metricsStop",
+    open: "metricsOpen",
+} as const;
+
+/** 从运行实例上抓一个目标（`port` 必须已知，否则无从抓取） */
+export interface MetricsTargetInput {
+    readonly port: number;
+    readonly name: string;
+    readonly app?: string | null;
+    readonly launch?: string | null;
+    readonly worktree?: string | null;
+    readonly diyHome?: string | null;
+    readonly pid?: number | null;
+}
+
 // ── 外部仓库（##510：dev-ref 的 UI 面） ──────────────────────
 
 /** 一条已注册的 source（diy.yaml）的对齐结果 */

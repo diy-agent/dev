@@ -15,6 +15,7 @@ import { SlotRegistry } from "./slots.js";
 import { App, useStoreSlice, type UiContext, type Selection } from "./app.js";
 import { StatusBar, TitleBar, useNotices, type PageInfo } from "./chrome.js";
 import { FilesViewPage } from "./worktrees.js";
+import { MetricsPage } from "./metrics.js";
 
 interface WorkbenchBridge extends PageBridge {
     listPages(): Promise<PageInfo[]>;
@@ -92,11 +93,22 @@ function Shell(props: { bridge: WorkbenchBridge }) {
     const pages: readonly PageInfo[] = [
         { id: "app", title: "应用" },
         { id: "files", title: "文件" },
+        { id: "metrics", title: "监控" },
     ];
     const [active, setActive] = useState("app");
     // 稳定选择器（模块级常量）：内联箭头函数每次渲染都是新引用 ⇒ 订阅反复重建
     const snapshot = useStoreSlice(ctx.store, selectSnapshotAll);
     const session = useStoreSlice(ctx.session, selectSessionAll);
+    const notify = (text: string): void => {
+        notices.push(text);
+        toastText = text;
+        render();
+        if (toastTimer !== null) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+            toastText = "";
+            render();
+        }, 4000);
+    };
     return (
         <div className="flex h-full flex-col">
             <TitleBar
@@ -114,25 +126,18 @@ function Shell(props: { bridge: WorkbenchBridge }) {
                         setActive("app");
                         render();
                     }} />
+                ) : active === "metrics" ? (
+                    <MetricsPage ctx={ctx} notify={notify} />
                 ) : (
-                <App
-                    ctx={ctx}
-                    selection={selection}
-                    onSelect={(sel) => {
-                        selection = sel;
-                        render();
-                    }}
-                    notify={(text) => {
-                        notices.push(text);
-                        toastText = text;
-                        render();
-                        if (toastTimer !== null) clearTimeout(toastTimer);
-                        toastTimer = setTimeout(() => {
-                            toastText = "";
+                    <App
+                        ctx={ctx}
+                        selection={selection}
+                        onSelect={(sel) => {
+                            selection = sel;
                             render();
-                        }, 4000);
-                    }}
-                />
+                        }}
+                        notify={notify}
+                    />
                 )}
             </div>
             <StatusBar
