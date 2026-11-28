@@ -1,0 +1,102 @@
+{
+  "title": "diy2 性能总览",
+  "rows": [
+    {
+      "panels": [
+        {
+          "title": "事件循环 lag 峰值 / p99（秒）",
+          "width": 6,
+          "expr": [
+            "max by (instance) (diy2_event_loop_lag_max)",
+            "max by (instance) (diy2_event_loop_lag_p99)"
+          ]
+        },
+        {
+          "title": "卡顿 Windows：自己算 vs 被饿死（累计秒）",
+          "width": 6,
+          "expr": [
+            "sum by (verdict) (increase(diy2_event_loop_blocked_total[5m]))"
+          ]
+        },
+        {
+          "title": "卡顿次数（累计，按性质）",
+          "width": 6,
+          "expr": [
+            "sum by (verdict) (increase(diy2_event_loop_stalls_total[5m]))"
+          ]
+        },
+        {
+          "title": "CPU / 墙钟比（≥0.5 = 本进程在算）",
+          "width": 6,
+          "expr": [
+            "diy2_event_loop_cpu_ratio"
+          ]
+        }
+      ]
+    },
+    {
+      "panels": [
+        {
+          "title": "HTTP 请求耗时 p99（秒，按路由）",
+          "width": 6,
+          "expr": [
+            "histogram_quantile(0.99, sum by (le, http_route) (rate(diy2_http_request_duration_seconds_bucket[5m])))"
+          ]
+        },
+        {
+          "title": "RPC 方法耗时 p99（秒，按方法）",
+          "width": 6,
+          "expr": [
+            "histogram_quantile(0.99, sum by (le, rpc_method) (rate(diy2_rpc_server_duration_seconds_bucket[5m])))"
+          ]
+        },
+        {
+          "title": "同步重活 op 耗时 p99（秒，按 op）",
+          "width": 6,
+          "expr": [
+            "histogram_quantile(0.99, sum by (le, op) (rate(diy2_op_duration_seconds_bucket[5m])))"
+          ]
+        },
+        {
+          "title": "HTTP 请求速率（每秒，按状态）",
+          "width": 6,
+          "expr": [
+            "sum by (status) (rate(diy2_http_request_duration_seconds_count[5m]))"
+          ]
+        }
+      ]
+    },
+    {
+      "panels": [
+        {
+          "title": "进程 RSS（字节）",
+          "width": 6,
+          "expr": [
+            "process_memory_usage"
+          ]
+        },
+        {
+          "title": "进程 CPU 时间增速（核）",
+          "width": 6,
+          "expr": [
+            "rate(process_cpu_seconds_total[5m])"
+          ]
+        },
+        {
+          "title": "系统负载 1m / 5m / 15m",
+          "width": 6,
+          "expr": [
+            "system_load_average"
+          ]
+        },
+        {
+          "title": "数据库文件大小（字节，main / wal / shm）",
+          "width": 6,
+          "expr": [
+            "diy2_db_size_bytes"
+          ]
+        }
+      ]
+    }
+  ]
+}

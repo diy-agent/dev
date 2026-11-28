@@ -50,6 +50,8 @@ export const REPO_ROOT = repoRootOf();
  */
 const metricsManager = new MetricsManager({
     rootDir: join(REPO_ROOT, "build", "metrics"),
+    // 预定义 dashboard 随仓库走（dev-core/dashboards），启动时拷进 build/metrics
+    dashboardsDir: join(REPO_ROOT, "pkgs", "dev-core", "dashboards"),
     log: (line) => console.log(line),
 });
 

@@ -15,7 +15,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { closeSync, existsSync, openSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -40,6 +40,8 @@ export interface MetricsManagerOptions {
     readonly scrapeInterval?: string;
     /** 覆盖二进制路径（测试 / 已有安装） */
     readonly binPath?: string;
+    /** 预定义 dashboard 目录（含 index.js + *.json）；给了就在启动时拷进 rootDir/dashboards 并加 VM flag */
+    readonly dashboardsDir?: string;
     readonly log?: (line: string) => void;
 }
 
@@ -227,6 +229,7 @@ export class MetricsManager {
     private readonly retention: string;
     private readonly scrapeInterval: string;
     private readonly binPathOverride: string | undefined;
+    private readonly dashboardsDir: string | undefined;
     private readonly log: (line: string) => void;
 
     private ensurePromise: Promise<string> | null = null;
@@ -243,6 +246,7 @@ export class MetricsManager {
         this.retention = options.retention ?? "3d";
         this.scrapeInterval = options.scrapeInterval ?? "5s";
         this.binPathOverride = options.binPath;
+        this.dashboardsDir = options.dashboardsDir;
         this.log = options.log ?? ((line) => console.log(line));
     }
 
@@ -260,6 +264,21 @@ export class MetricsManager {
 
     private get dataDir(): string {
         return join(this.rootDir, "data");
+    }
+
+    private get dashboardsOutDir(): string {
+        return join(this.rootDir, "dashboards");
+    }
+
+    /** 把仓库里的 dashboard 定义拷进 rootDir —— VM 只读这个目录，源码改动下次启动生效 */
+    private async syncDashboards(): Promise<boolean> {
+        if (this.dashboardsDir === undefined || !existsSync(this.dashboardsDir)) return false;
+        await mkdir(this.dashboardsOutDir, { recursive: true });
+        const names = (await readdir(this.dashboardsDir)).filter((name) => name.endsWith(".js") || name.endsWith(".json"));
+        for (const name of names) {
+            await copyFile(join(this.dashboardsDir, name), join(this.dashboardsOutDir, name));
+        }
+        return names.length > 0;
     }
 
     private get scrapeFile(): string {
@@ -505,6 +524,7 @@ export class MetricsManager {
         await mkdir(this.rootDir, { recursive: true });
         await writeFile(this.scrapeFile, renderScrapeConfig(this.targetsFile, this.scrapeInterval), "utf-8");
         if (!existsSync(this.targetsFile)) await writeFile(this.targetsFile, "[]\n", "utf-8");
+        const hasDashboards = await this.syncDashboards();
 
         let port = await this.readPort();
         if (!(await portFree(port))) port = await findFreePort(this.port0);
@@ -520,6 +540,7 @@ export class MetricsManager {
             // 本机 dev 不需要等 scrape 延迟，设 0 让 agent / vmui 查 now 立刻有值。
             "-search.latencyOffset=0s",
         ];
+        if (hasDashboards) args.push(`-vmui.customDashboardsPath=${this.dashboardsOutDir}`);
         this.log(`[metrics] 启动 VictoriaMetrics：${bin} ${args.join(" ")}`);
         const out = openSync(this.logFile, "a");
         let child: ChildProcess | undefined;
