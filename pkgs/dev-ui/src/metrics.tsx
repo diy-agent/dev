@@ -160,6 +160,27 @@ export function MetricsPage(props: { ctx: UiContext; notify: (text: string) => v
                     <KV label="保留" value={`${status.retention} · 抓取间隔 ${status.scrapeInterval}`} />
                     <KV label="数据" value={<span className="font-mono">{status.dataDir}</span>} />
                     <KV label="日志" value={<span className="font-mono">{status.logFile}</span>} />
+                    {/* 自愈（账本 vm-supervise）：人要知道「它是不是被看护着、崩过几次」——
+                        不然进程被 OOM kill 后悄悄拉起来，指标断档没人解释得清 */}
+                    <KV
+                        label="自愈"
+                        value={
+                            status.supervise.intent === "stopped"
+                                ? "已按停（不会再自动拉起）"
+                                : status.supervise.restarts === 0
+                                  ? "看护中（意外退出会自动拉起）"
+                                  : `看护中 · 连续重启 ${String(status.supervise.restarts)} 次` +
+                                    (status.supervise.restarts >= status.supervise.maxAutoRestarts
+                                        ? "（已达上限，不再自动重试）"
+                                        : "")
+                        }
+                    />
+                    {status.supervise.lastExit === null ? null : (
+                        <KV
+                            label="上次退出"
+                            value={`${new Date(status.supervise.lastExit.at).toLocaleTimeString()} · ${status.supervise.lastExit.reason}`}
+                        />
+                    )}
                 </div>
                 {status.error !== null ? <div className="mt-1 text-[11px] text-error">{status.error}</div> : null}
             </Card>

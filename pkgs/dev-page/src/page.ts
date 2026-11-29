@@ -332,7 +332,8 @@ export const page: PageContribution = {
         // ── 本机指标库（VictoriaMetrics）────────────────────────────────
         [METRICS_METHODS.status]: () => metricsManager.status(),
         [METRICS_METHODS.start]: async () => {
-            await metricsManager.start();
+            // 用户点「启动」= 显式意图：无条件拉起，并清掉「人工按停」（否则下次自动拉起仍会跳过）
+            await metricsManager.start({ explicit: true });
             await metricsManager.syncTargets(targetsOfSnapshot(snapshot()));
             return metricsManager.status();
         },

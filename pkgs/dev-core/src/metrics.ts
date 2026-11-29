@@ -29,6 +29,23 @@ const execFileAsync = promisify(execFile);
 /** pinned 版本：升级要有人改这里，不允许“悄悄跟最新” */
 export const VM_VERSION = "v1.157.0";
 
+/** 自愈：连续自动重启上限（超过就停手等人工，避免「狂拉一个起不来的进程」） */
+const MAX_AUTO_RESTARTS = 5;
+
+/** 自愈：稳定运行多久后把重启计数归零（否则跑一整天崩一次也要等 60s） */
+const STABLE_AFTER_MS = 60_000;
+
+/**
+ * 第 n 次自动重启前要等多久：1s → 2s → 4s → … 上限 60s。
+ *
+ * 为什么要退避：VM 起不来的常见原因（端口被占 / 数据目录坏 / 二进制被删）**不会**
+ * 因为立刻重试就变好；无间隔狂拉只会把日志刷满、把 CPU 吃在 fork 上，人反而看不到原因。
+ */
+export function restartDelayMs(restarts: number): number {
+    const n = Math.max(1, restarts);
+    return Math.min(1000 * 2 ** (n - 1), 60_000);
+}
+
 export interface MetricsManagerOptions {
     /** 本仓 `build/metrics`（bin / data / scrape / targets / 日志都在这下面） */
     readonly rootDir: string;
@@ -231,9 +248,25 @@ export class MetricsManager {
     private readonly binPathOverride: string | undefined;
     private readonly dashboardsDir: string | undefined;
     private readonly log: (line: string) => void;
+    /** supervisor.json 是否已读（构造不能 async，改在首次使用时补读） */
+    private supervisorLoaded = false;
 
     private ensurePromise: Promise<string> | null = null;
     private startInFlight: Promise<MetricsStatus> | null = null;
+    /** 当前被看护的 VM 子进程（`unref()` 后仍可监听 exit —— 只影响事件循环保持，不影响事件） */
+    private child: ChildProcess | undefined;
+    /** 正在执行 `stop()`：此时 child 退出是**预期**的，不能触发自愈 */
+    private stopping = false;
+    /** 连续重启次数（成功运行满 `STABLE_AFTER_MS` 后归零，退避以此计算） */
+    private restarts = 0;
+    /** 最近一次异常退出的原因（状态里给人看） */
+    private lastExit: { at: number; reason: string } | null = null;
+    /** 用户意图：`stopped` = 人工按停过，自动拉起时不要违背它 */
+    private intent: "running" | "stopped" = "running";
+    /** 待执行的退避重启定时器 */
+    private restartTimer: NodeJS.Timeout | undefined;
+    /** 启动成功后的「稳定」计时器（到点把 restarts 归零） */
+    private stableTimer: NodeJS.Timeout | undefined;
     private known = new Map<number, boolean>();
     private targets: MetricsTarget[] = [];
     private lastKey = "";
@@ -248,6 +281,8 @@ export class MetricsManager {
         this.binPathOverride = options.binPath;
         this.dashboardsDir = options.dashboardsDir;
         this.log = options.log ?? ((line) => console.log(line));
+        // 同步读不了就在首次 status 时补 —— 这里用「懒加载标记」，避免构造函数变成 async
+        this.supervisorLoaded = false;
     }
 
     private get binDir(): string {
@@ -283,6 +318,11 @@ export class MetricsManager {
 
     private get scrapeFile(): string {
         return join(this.rootDir, "scrape.yml");
+    }
+
+    /** 自愈状态（意图 / 重启次数 / 最后原因）：与 status.json 分开，避免被 status() 重建覆盖 */
+    private get supervisorFile(): string {
+        return join(this.rootDir, "supervisor.json");
     }
 
     private get targetsFile(): string {
@@ -362,6 +402,10 @@ export class MetricsManager {
     }
 
     async status(): Promise<MetricsStatus> {
+        if (!this.supervisorLoaded) {
+            this.supervisorLoaded = true;
+            await this.loadSupervisor();
+        }
         const pid = await this.readPid();
         const alive = pid !== null && isPidAlive(pid);
         const port = await this.readPort();
@@ -386,6 +430,12 @@ export class MetricsManager {
             scrapeInterval: this.scrapeInterval,
             targets: this.targets,
             error,
+            supervise: {
+                intent: this.intent,
+                restarts: this.restarts,
+                lastExit: this.lastExit,
+                maxAutoRestarts: MAX_AUTO_RESTARTS,
+            },
             agent: {
                 baseUrl: `${baseUrl}/api/v1`,
                 mcpEnv: `PROM_MCP_PROMETHEUS_URL=${baseUrl} PROM_MCP_PROMETHEUS_BACKEND_TYPE=victoriametrics`,
@@ -504,7 +554,22 @@ export class MetricsManager {
         return this.binPath;
     }
 
-    async start(): Promise<MetricsStatus> {
+    /**
+     * 启动 VM。
+     *
+     * `explicit` 区分两种调用方（这是「人工按停」能被尊重的前提）：
+     *   · `true`  = 用户点了界面上的「启动」 —— 无条件拉起来，并清掉「按停」意图；
+     *   · `false` = dev 启动时的自动拉起 —— 上次若被人手工停过就**不**违背他。
+     */
+    async start(options: { readonly explicit?: boolean } = {}): Promise<MetricsStatus> {
+        if (options.explicit === true) {
+            this.intent = "running";
+            this.restarts = 0;
+            await this.persistSupervisor();
+        } else if (this.intent === "stopped") {
+            this.log("[metrics] 上次是人工停止的，这次自动拉起跳过（需要时在监控页点启动）");
+            return this.persistStatus(await this.status());
+        }
         // 自动启动与用户点「启动」可能同时发生：只允许一个 start 在飞。
         if (this.startInFlight !== null) return this.startInFlight;
         this.startInFlight = this.startInner();
@@ -552,11 +617,18 @@ export class MetricsManager {
         }
         if (child === undefined || child.pid === undefined) throw new Error("VictoriaMetrics 没有拿到 pid");
         await writeFile(this.pidFile, String(child.pid), "utf-8");
+        this.child = child;
+        // 自愈：VM 挂掉时（OOM / 自己崩 / 被外部 kill）由 dev 拉起来，像 systemd 那样。
+        // 只监听 exit，不看 error —— spawn 失败走下面的超时分支，同样记一次失败。
+        child.on("exit", (code, signal) => this.onChildExit(code, signal));
 
         const baseUrl = `http://127.0.0.1:${String(port)}`;
         const deadline = Date.now() + 15_000;
         while (Date.now() < deadline) {
-            if (await this.healthy(baseUrl, 500)) return this.persistStatus(await this.status());
+            if (await this.healthy(baseUrl, 500)) {
+                this.markStableLater();
+                return this.persistStatus(await this.status());
+            }
             await sleep(250);
         }
         try {
@@ -568,10 +640,118 @@ export class MetricsManager {
         throw new Error(`VictoriaMetrics 15s 内没起来；日志：\n${await tailFile(this.logFile)}`);
     }
 
+    // ── 自愈（账本 vm-supervise）────────────────────────────────────
+    //
+    // 为什么需要一个「意图」而不是只看进程在不在：**人工按停**和**意外崩溃**在进程层面
+    // 长得一模一样（都不在了）。没有意图记录的话，用户点了停止，看护逻辑会在几秒后
+    // 把它拉回来 —— 那比不自愈更糟（人按不住）。所以：
+    //   · `intent = stopped` ⇒ 只有用户再点「启动」才拉起；
+    //   · `intent = running` 但进程没了 ⇒ 意外，按退避重启。
+    //
+    // 退避：1s → 2s → 4s → … 上限 60s；连续失败 `MAX_AUTO_RESTARTS` 次后停手（等人工介入）。
+    // 稳定运行 `STABLE_AFTER_MS` 后把计数归零，否则「跑了一整天崩一次也等 60s」。
+
+    private async persistSupervisor(): Promise<void> {
+        try {
+            await mkdir(this.rootDir, { recursive: true });
+            const state = {
+                intent: this.intent,
+                restarts: this.restarts,
+                lastExit: this.lastExit,
+                updatedAt: new Date().toISOString(),
+            };
+            await writeFile(this.supervisorFile, `${JSON.stringify(state, null, 2)}\n`, "utf-8");
+        } catch {
+            /* 意图落盘失败不影响主流程（退化成「本次进程内记得」） */
+        }
+    }
+
+    private async loadSupervisor(): Promise<void> {
+        try {
+            const raw = JSON.parse(await readFile(this.supervisorFile, "utf-8")) as {
+                intent?: string;
+                restarts?: number;
+                lastExit?: { at: number; reason: string } | null;
+            };
+            if (raw.intent === "stopped" || raw.intent === "running") this.intent = raw.intent;
+            if (typeof raw.restarts === "number") this.restarts = raw.restarts;
+            this.lastExit = raw.lastExit ?? null;
+        } catch {
+            /* 没有 / 坏了：用缺省（intent=running, restarts=0） */
+        }
+    }
+
+    /** 成功起来后计时：稳定 `STABLE_AFTER_MS` 才算「这一轮没白起」 */
+    private markStableLater(): void {
+        if (this.stableTimer !== undefined) clearTimeout(this.stableTimer);
+        this.stableTimer = setTimeout(() => {
+            this.restarts = 0;
+            this.stableTimer = undefined;
+            void this.persistSupervisor();
+        }, STABLE_AFTER_MS);
+        this.stableTimer.unref?.();
+    }
+
+    /** 子进程退出：手工停的不管，其余按退避重启 */
+    private onChildExit(code: number | null, signal: NodeJS.Signals | null): void {
+        this.child = undefined;
+        if (this.stopping) return; // stop() 自己杀的那次
+        if (this.intent === "stopped") {
+            this.log("[metrics] VictoriaMetrics 已退出（人工按停，不重启）");
+            return;
+        }
+        const reason = signal !== null ? `signal=${signal}` : `exit=${String(code)}`;
+        this.lastExit = { at: Date.now(), reason };
+        if (this.restartTimer !== undefined) return; // 已经在排了
+        if (this.restarts >= MAX_AUTO_RESTARTS) {
+            this.log(
+                `[metrics] VictoriaMetrics 连续失败 ${String(this.restarts)} 次（最后：${reason}），` +
+                    "已停止自动重启；在监控页点「启动」可手动重试",
+            );
+            void this.persistSupervisor();
+            return;
+        }
+        this.restarts += 1;
+        const delay = restartDelayMs(this.restarts);
+        this.log(
+            `[metrics] VictoriaMetrics 意外退出（${reason}），${String(Math.round(delay / 1000))}s 后第 ` +
+                `${String(this.restarts)} 次自动重启`,
+        );
+        void this.persistSupervisor();
+        this.restartTimer = setTimeout(() => {
+            this.restartTimer = undefined;
+            // 用**非** explicit 的 start：explicit 会清空 restarts（那是用户点启动的语义），
+            // 自愈路径清空它 = 退避永远停在 1s、MAX_AUTO_RESTARTS 永远到不了（实测踩过）。
+            this.start()
+                .then(() => this.log("[metrics] 已自动拉起"))
+                .catch((error: unknown) => {
+                    // 启动失败也要继续退避（下一次 onChildExit 不会来，因为没起来）
+                    const message = error instanceof Error ? error.message : String(error);
+                    this.lastExit = { at: Date.now(), reason: `启动失败: ${message}` };
+                    this.onChildExit(null, null);
+                });
+        }, delay);
+        this.restartTimer.unref?.();
+    }
+
     async stop(): Promise<MetricsStatus> {
+        // 先落「人工按停」再动进程：顺序反了的话，SIGTERM 引发的 exit 会先跑自愈逻辑
+        // —— 用户刚点停止，VM 又被拉起来，且是 1s 后，看起来像「停止按钮不生效」。
+        this.intent = "stopped";
+        this.stopping = true;
+        if (this.restartTimer !== undefined) {
+            clearTimeout(this.restartTimer);
+            this.restartTimer = undefined;
+        }
+        if (this.stableTimer !== undefined) {
+            clearTimeout(this.stableTimer);
+            this.stableTimer = undefined;
+        }
+        await this.persistSupervisor();
         const pid = await this.readPid();
         if (pid === null || !isPidAlive(pid)) {
             await rm(this.pidFile, { force: true });
+            this.stopping = false;
             return this.persistStatus(await this.status());
         }
         try {
@@ -592,7 +772,8 @@ export class MetricsManager {
             }
         }
         await rm(this.pidFile, { force: true });
-        this.log(`[metrics] 已停止 VictoriaMetrics（pid ${String(pid)}）`);
+        this.stopping = false;
+        this.log(`[metrics] 已停止 VictoriaMetrics（pid ${String(pid)}，不会自动拉起）`);
         return this.persistStatus(await this.status());
     }
 

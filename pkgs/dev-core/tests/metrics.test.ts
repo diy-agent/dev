@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     checksumOf,
     renderScrapeConfig,
+    restartDelayMs,
     renderTargetsJson,
     targetsOfRecords,
     targetsOfSnapshot,
@@ -136,5 +137,21 @@ describe("targetsOfSnapshot", () => {
         expect(items).toHaveLength(1);
         expect(items[0]?.name).toBe("diy2.lab · lab-a");
         expect(items[0]?.pid).toBe(1);
+    });
+});
+
+describe("restartDelayMs（自愈退避）", () => {
+    it("1s 起、翻倍、封顶 60s", () => {
+        expect(restartDelayMs(1)).toBe(1000);
+        expect(restartDelayMs(2)).toBe(2000);
+        expect(restartDelayMs(3)).toBe(4000);
+        expect(restartDelayMs(6)).toBe(32_000);
+        expect(restartDelayMs(7)).toBe(60_000); // 64s > 上限
+        expect(restartDelayMs(20)).toBe(60_000);
+    });
+
+    it("非法输入（0 / 负数）按第 1 次算，不返回 0 延迟", () => {
+        expect(restartDelayMs(0)).toBe(1000);
+        expect(restartDelayMs(-3)).toBe(1000);
     });
 });

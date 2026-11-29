@@ -245,6 +245,17 @@ export interface MetricsStatus {
     readonly scrapeInterval: string;
     readonly targets: readonly MetricsTarget[];
     readonly error: string | null;
+    /** 自愈状态：人工按停 / 意外退出 / 重启过几次（账本 vm-supervise） */
+    readonly supervise: {
+        /** `stopped` = 人工按停过，dev 自动拉起不会违背它 */
+        readonly intent: "running" | "stopped";
+        /** 连续自动重启次数（稳定运行 60s 后归零） */
+        readonly restarts: number;
+        /** 最近一次异常退出的时间与原因（退出码 / 信号 / 启动失败） */
+        readonly lastExit: { at: number; reason: string } | null;
+        /** 连续失败多少次后停手（等人工介入） */
+        readonly maxAutoRestarts: number;
+    };
     /** 给 agent 的固定入口（URL + 一条可直接粘的示例） */
     readonly agent: {
         readonly baseUrl: string;
