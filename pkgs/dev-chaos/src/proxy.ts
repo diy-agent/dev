@@ -26,6 +26,13 @@ export interface ProxyOptions {
     readonly casesDir?: string;
     /** 录什么：`failures`（缺省，只录注入/失败的）/ `all` / `off` */
     readonly record?: 'failures' | 'all' | 'off';
+    /**
+     * 转发时额外加的头（例如 opencode 网关要的 `x-opencode-session`）。
+     *
+     * 为什么代理要管这个：provider 的私有约定按 **host** 认领（`opencode.ai`），
+     * 而请求到代理这里 host 已经变成 `127.0.0.1` 了 —— 那一层不认识它，就得由代理补。
+     */
+    readonly headers?: Readonly<Record<string, string>>;
     /** 单条 case 的响应帧上限（字节，缺省 4MB；超了只留前面那部分） */
     readonly maxCaseBytes?: number;
     readonly now?: () => number;
@@ -183,6 +190,7 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
             headers.set(key, Array.isArray(value) ? value.join(', ') : value);
         }
         headers.set('accept-encoding', 'identity');
+        for (const [key, value] of Object.entries(options.headers ?? {})) headers.set(key, value);
 
         let upstream: Response;
         try {

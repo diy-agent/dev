@@ -26,6 +26,7 @@ const USAGE = `用法：./sha.sh chaos <命令> [选项]
       --fail-first <n>       只对前 n 个请求注入（之后转发）—— 验「重试救回来了」用
       --cases <dir>          录制目录，缺省 <dev>/build/chaos/cases
       --record <mode>        failures（缺省）/ all / off
+      --header <k:v>         转发时补的请求头（可重复；如 x-opencode-session=demo）
       --quiet                不打印每条请求
 
   replay <case.json|目录> [--port <n>] [--quiet]
@@ -134,11 +135,19 @@ async function main(argv: readonly string[]): Promise<number> {
             return 2;
         }
         const failFirst = Number(argValue(rest, 'fail-first') ?? 0);
+        const extraHeaders: Record<string, string> = {};
+        for (let i = 0; i < rest.length; i += 1) {
+            if (rest[i] !== '--header') continue;
+            const pair = rest[i + 1] ?? '';
+            const colon = pair.indexOf(':');
+            if (colon > 0) extraHeaders[pair.slice(0, colon).trim()] = pair.slice(colon + 1).trim();
+        }
         const run = await startChaosProxy({
             port: Number(argValue(rest, 'port') ?? 4517),
             upstream: argValue(rest, 'upstream') ?? 'https://opencode.ai',
             chaos: { faults, ...(failFirst > 0 ? { failFirst } : {}) },
             casesDir: resolve(argValue(rest, 'cases') ?? defaultCasesDir()),
+            ...(Object.keys(extraHeaders).length === 0 ? {} : { headers: extraHeaders }),
             record: (argValue(rest, 'record') as 'failures' | 'all' | 'off' | undefined) ?? 'failures',
             ...(argFlag(rest, 'quiet') ? { log: () => undefined } : {}),
         });
