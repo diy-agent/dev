@@ -1,0 +1,39 @@
+# @diy-agent/dev-chaos — 故障注入 / 录制 / 回放代理
+
+**开发工具，不进产品。** 把模型网关换成可控的一跳，用来复现「低频高损、修完就再也撞不到」的故障
+（EPIPE、首包 96s 长尾、流到一半断）。产品那边**一行代码都不用改** —— 它只认 `model.yaml` 里的 baseURL。
+
+## 用法
+
+```bash
+# ① 起代理：造「请求没送达」，只对前 1 个请求注入（这样能验「重试救回来了」）
+./sha.sh chaos proxy --fault epipe --fail-first 1
+
+# ② 把 lab 数据根的 baseURL 指过来（改配置，不改代码）：
+#    <worktree>/run/diy2/lab/model.yaml 或 providers.custom.yaml 里的 api/baseURL
+#      → http://127.0.0.1:4517/inference/go/openai/v1
+
+# ③ 起 lab，在界面上看：应出现「请求没能送达…第 1/2 次」的 notice，然后正常收尾
+./sha.sh chaos ls                       # 看录到了哪些 case（按分类分组）
+./sha.sh chaos replay build/chaos/cases # 脱离网络，按原时序重放同一批
+```
+
+三种剧本：`epipe` / `headers-delay=120s` / `mid-stream-reset@5`（逗号可并列）。
+
+## 为什么是代理
+
+- 回放要能在**真实链路**（provider → agent → session → RPC → UI）上重演，跨进程喂不进去字节；
+  而这一跳刚好是产品与上游之间的唯一缝隙。
+- 录制只能在这里做：产品的 `traffic` 只记请求体 + ttfb，**响应帧原文没留**（见 `src/case.ts` 的注释）。
+- 放产品里就要跟着产品发布、跟着产品演进；放 dev 仓就是「想用就起，不想用就停」。
+
+## case 文件
+
+`<cases>/<kind>/<name>.json`，`kind` 与产品侧 `run.failed` 的结构化事实同名：
+`transport` / `stall-first` / `stall-stream` / `overflow` / `status` / `empty` / `ok`。
+请求只存摘要（模型 / 条数 / 字节数），响应存**帧原文 + 相对时刻** —— 时序是回放的关键。
+
+## 注意
+
+- 只在**本地 lab / 测试**用；代理本身没有鉴权，别往公网开。
+- `--record failures`（缺省）只留注入或失败的轮次；`all` 才把正常的也留下（体积会涨）。

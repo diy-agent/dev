@@ -1,0 +1,29 @@
+{
+  "name": "@diy-agent/dev-chaos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "故障注入 / 录制 / 回放代理：把模型网关换成可控的一跳，造 EPIPE、首包长尾、流中断（开发工具，不进产品）",
+  "files": [
+    "src/"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "oxfmt": "^0.57.0",
+    "oxlint": "^1.72.0",
+    "tsx": "^4.23.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  }
+}

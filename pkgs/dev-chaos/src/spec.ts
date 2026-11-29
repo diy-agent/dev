@@ -1,0 +1,95 @@
+// spec.ts —— 故障剧本的解析与描述。
+//
+// 一句话：把 `epipe` / `headers-delay=120s` / `mid-stream-reset@5` 这类人写的东西变成结构化剧本。
+//
+// 为什么放在 dev 仓而不是产品里：这是**开发期**才需要的能力（复现低频高损故障）。
+// 产品那边只认一个 baseURL，把地址指到本代理上就行 —— 一行产品代码都不用改，
+// 也不会让「怎么打故障」这种问题长进产品里。
+
+/** 一次注入的剧本；`undefined` = 不注入（纯转发） */
+export type FaultSpec =
+    /** 读完请求头就掐连接 —— 客户端在写请求体时拿到 EPIPE / ECONNRESET（复现 `Cannot connect to API: write EPIPE`） */
+    | { kind: 'epipe' }
+    /** 拖这么久才把响应交回去（复现首包长尾：实测过 96.5s / 120.3s）；毫秒 */
+    | { kind: 'headers-delay'; ms: number }
+    /** 响应体吐够 N 块后掐断（复现「流到一半没了」） */
+    | { kind: 'mid-stream-reset'; afterChunks: number };
+
+export interface ChaosOptions {
+    /** 剧本（可多条，同时生效：先按顺序判，一条命中就走那条） */
+    readonly faults?: readonly FaultSpec[];
+    /**
+     * 只对**前 N 个请求**注入，之后老老实实转发。
+     *
+     * 为什么需要：要验「重试真的把这一轮救回来了」，就必须 `第 1 次坏、第 2 次好`；
+     * 全程坏只能验「最终报错」那一半。`0`/缺省 = 全程注入。
+     */
+    readonly failFirst?: number;
+}
+
+const PATTERN = /^(epipe|headers-delay|mid-stream-reset)(?:[=@](.+))?$/;
+
+/** `120s` / `1.5s` / `250ms` / `120000` → 毫秒 */
+export function parseDuration(text: string): number | undefined {
+    const m = /^(\d+(?:\.\d+)?)(ms|s)?$/i.exec(text.trim());
+    if (m === null) return undefined;
+    const value = Number(m[1]);
+    if (!Number.isFinite(value) || value < 0) return undefined;
+    return m[2]?.toLowerCase() === 's' ? Math.round(value * 1000) : Math.round(value);
+}
+
+/**
+ * 解析一条剧本。认不出来返回 `undefined`（**不抛**：命令行工具配错了该给出用法提示，
+ * 而不是让整个代理起不来）。
+ */
+export function parseFault(raw: string): FaultSpec | undefined {
+    const m = PATTERN.exec(raw.trim());
+    if (m === null) return undefined;
+    const [, kind, arg] = m;
+    if (kind === 'epipe') return { kind: 'epipe' };
+    if (arg === undefined) return undefined;
+    if (kind === 'headers-delay') {
+        const ms = parseDuration(arg);
+        return ms === undefined ? undefined : { kind: 'headers-delay', ms };
+    }
+    const n = Number(arg);
+    return Number.isFinite(n) && n >= 1 ? { kind: 'mid-stream-reset', afterChunks: Math.floor(n) } : undefined;
+}
+
+/** 逗号分隔的多条剧本：`epipe,headers-delay=2s` */
+export function parseFaults(raw: string | undefined): FaultSpec[] {
+    if (raw === undefined || raw.trim() === '') return [];
+    return raw
+        .split(',')
+        .map((item) => parseFault(item))
+        .filter((item): item is FaultSpec => item !== undefined);
+}
+
+/** 给日志 / 界面看的一句话 */
+export function describeFaults(faults: readonly FaultSpec[], failFirst?: number): string {
+    if (faults.length === 0) return '不注入（纯代理）';
+    const body = faults
+        .map((fault) => {
+            switch (fault.kind) {
+                case 'epipe':
+                    return '掐连接（客户端写请求体时得 EPIPE）';
+                case 'headers-delay':
+                    return `响应头延迟 ${String(fault.ms)}ms`;
+                case 'mid-stream-reset':
+                    return `吐 ${String(fault.afterChunks)} 块后断流`;
+            }
+        })
+        .join(' + ');
+    return failFirst === undefined || failFirst <= 0 ? body : `${body}（只对前 ${String(failFirst)} 个请求）`;
+}
+
+/**
+ * 这一次请求该不该注入。
+ *
+ * 顺序：先看「已经来过几个请求」（`failFirst`），再取剧本里**第一条**能用的。
+ * 注意 `epipe` 与另外两条的时机不同：它发生在**读请求体之前**，另两条在拿到上游响应之后。
+ */
+export function faultForRequest(options: ChaosOptions, requestIndex: number): FaultSpec | undefined {
+    if (options.failFirst !== undefined && options.failFirst > 0 && requestIndex >= options.failFirst) return undefined;
+    return options.faults?.[0];
+}
