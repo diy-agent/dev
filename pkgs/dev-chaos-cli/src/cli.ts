@@ -13,6 +13,7 @@ import { join, resolve } from 'node:path';
 
 import { listCases, readCase, startControlClient, type ChaosCase } from '@diy-agent/dev-chaos-core';
 import { runDemo } from './demo';
+import { runPoint } from './point';
 import { startChaosProxy } from '@diy-agent/dev-chaos-core';
 import { startReplay } from '@diy-agent/dev-chaos-core';
 import { describeFaults, parseFaults } from '@diy-agent/dev-chaos-core';
@@ -40,6 +41,9 @@ const USAGE = `用法：./sha.sh chaos <命令> [选项]
   apply   <剧本> [--port <n>]    运行时换剧本（不重启代理）—— dev UI 走的就是这条控制面
   off     [--port <n>]           停掉注入，继续纯转发
   state   [--port <n>]           当前生效 + 最近触发（UI 轮询这个）
+
+  point --home <lab 数据根> [--port <n>] [--model <id>] [--restore]
+      把这个 lab 的模型请求指到代理上（写 custom provider，先自动备份；--restore 还原）
 
   demo [--fault <剧本>] [--port <n>]
       一条命令跑完整套：造临时数据根 → 起代理 → 用**产品代码**打一发 → 打印四个时刻
@@ -118,6 +122,21 @@ async function main(argv: readonly string[]): Promise<number> {
             process.stderr.write(`连不上代理的指挥接口（127.0.0.1:${port}）：${String(error)}\n`);
             return 2;
         }
+    }
+
+    if (command === 'point') {
+        const home = argValue(rest, 'home');
+        if (home === undefined) {
+            process.stderr.write('point：缺 --home（lab 数据根，形如 <worktree>/run/diy2/lab）\n');
+            return 2;
+        }
+        return runPoint({
+            home,
+            ...(argValue(rest, 'port') === undefined ? {} : { port: Number(argValue(rest, 'port')) }),
+            ...(argValue(rest, 'model') === undefined ? {} : { model: argValue(rest, 'model')! }),
+            ...(argValue(rest, 'key-from') === undefined ? {} : { keyFrom: argValue(rest, 'key-from')! }),
+            ...(argFlag(rest, 'restore') ? { restore: true } : {}),
+        });
     }
 
     if (command === 'demo') {
@@ -224,6 +243,7 @@ async function main(argv: readonly string[]): Promise<number> {
 main(process.argv.slice(2))
     .then((code) => process.exit(code))
     .catch((error: unknown) => {
-        process.stderr.write(`chaos 失败：${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);
+        // 预期内的失败（比如「拒绝指向生产数据根」）只报一句话，不刷栈
+        process.stderr.write(`chaos 失败：${error instanceof Error ? error.message : String(error)}\n`);
         process.exit(1);
     });
