@@ -161,3 +161,78 @@ describe('录制 → 回放', () => {
         expect(replay.served()).toBe(1);
     });
 });
+
+describe('新剧本：HTTP 错误 / 空响应 / 块间慢', () => {
+    it('status=429：不退到上游，直接回 429 + JSON 错误体', async () => {
+        const run = await proxy({ chaos: { faults: [{ kind: 'status', status: 429 }] } });
+        const res = await fetch(`${run.url}/v1/chat/completions`, { method: 'POST', body: BODY });
+        expect(res.status).toBe(429);
+        expect(await res.text()).toContain('chaos_injected');
+    });
+
+    it('empty：200 但一个字节都没有（测「上游说成功却没内容」）', async () => {
+        const run = await proxy({ chaos: { faults: [{ kind: 'empty' }] } });
+        const res = await fetch(`${run.url}/v1/chat/completions`, { method: 'POST', body: BODY });
+        expect(res.status).toBe(200);
+        expect(await res.text()).toBe('');
+    });
+
+    it('slow-chunks：块之间真的慢（3 帧 × 80ms 至少 160ms）', async () => {
+        const run = await proxy({ chaos: { faults: [{ kind: 'slow-chunks', betweenMs: 80 }] } });
+        const started = Date.now();
+        const res = await fetch(`${run.url}/v1/chat/completions`, { method: 'POST', body: BODY });
+        expect(await res.text()).toContain('data: [DONE]');
+        expect(Date.now() - started).toBeGreaterThanOrEqual(140);
+    });
+
+    it('everyNth=2：每隔一个坏一次（偶发，不是必坏）', async () => {
+        const run = await proxy({ chaos: { faults: [{ kind: 'status', status: 500 }], everyNth: 2 } });
+        const codes: number[] = [];
+        for (let i = 0; i < 4; i += 1) {
+            const res = await fetch(`${run.url}/v1/chat/completions`, { method: 'POST', body: BODY });
+            codes.push(res.status);
+            await res.text();
+        }
+        expect(codes).toEqual([500, 200, 500, 200]);
+    });
+});
+
+describe('控制面（dev UI / CLI 走这条）', () => {
+    it('apply 换剧本 → 立刻生效；off → 回到纯转发；state 报得出触发记录', async () => {
+        const run = await proxy({ record: 'off' });
+        // 初始：不注入
+        expect((await fetch(`${run.url}/v1/chat/completions`, { method: 'POST', body: BODY })).status).toBe(200);
+
+        const applied = await fetch(`${run.url}/__chaos/apply`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ faults: 'status=503' }),
+        });
+        expect(applied.status).toBe(200);
+        expect((await fetch(`${run.url}/v1/chat/completions`, { method: 'POST', body: BODY })).status).toBe(503);
+
+        const state = (await (await fetch(`${run.url}/__chaos/state`)).json()) as {
+            chaos: { faults: string[] };
+            triggers: { fault: string }[];
+            requests: number;
+        };
+        expect(state.chaos.faults).toEqual(['status']);
+        expect(state.triggers[0]?.fault).toBe('status:503');
+        // 控制面请求不混进模型流量计数
+        expect(state.requests).toBe(2);
+
+        await fetch(`${run.url}/__chaos/off`, { method: 'POST' });
+        expect((await fetch(`${run.url}/v1/chat/completions`, { method: 'POST', body: BODY })).status).toBe(200);
+    });
+
+    it('apply 认不出来的剧本 ⇒ 400，且不改变当前剧本', async () => {
+        const run = await proxy({ chaos: { faults: [{ kind: 'status', status: 500 }] } });
+        const bad = await fetch(`${run.url}/__chaos/apply`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ faults: '胡说' }),
+        });
+        expect(bad.status).toBe(400);
+        expect((await fetch(`${run.url}/v1/chat/completions`, { method: 'POST', body: BODY })).status).toBe(500);
+    });
+});

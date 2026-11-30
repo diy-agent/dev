@@ -1,19 +1,20 @@
-// proxy.ts —— 把模型网关换成可控的一跳：转发 / 注入 / 录制。
+// proxy.ts —— 把模型网关换成可控的一跳：转发 / 注入 / 录制 + **运行时指挥**。
 //
-// 为什么是代理而不是改产品：产品（diy2）那边只认 `model.yaml` 里的 baseURL。
-// 把 lab 数据根的 baseURL 指到本代理，就能在不改一行业务代码的前提下：
-//   · 造故障（EPIPE / 首包长尾 / 流中断）；
-//   · 录下**响应帧原文 + 时序**（产品日志里没有这一半，见 `case.ts` 的注释）；
-//   · 之后脱离网络重放同一条（`replay.ts`）。
+// 为什么是代理而不是改产品：产品（diy2）只认 `model.yaml` 里的 baseURL。把 lab 数据根的
+// baseURL 指到本代理，就能在不改一行业务代码的前提下造故障、录响应帧、脱离网络重放。
 //
-// 这一跳上**没有 TLS**（本地明文 HTTP），上游仍是 https —— 我们只终结客户端这一侧，
-// 所以不需要证书、不需要改系统代理设置。
+// 两层能力：
+//   · 启动时给的剧本（`options.chaos`）；
+//   · **运行时指挥**（`/__chaos/apply` / `/__chaos/off` / `/__chaos/state`）：dev 的 UI
+//     或 CLI 随时换剧本，不用重启代理 —— 这是「在测试点上做调整」的前提。
+//
+// 这一跳上没有 TLS（本地明文 HTTP），上游仍是 https —— 只终结客户端这一侧。
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 
 import { classify, writeCase, type CaseKind, type CaseResponse, type ChaosCase } from './case';
-import { describeFaults, faultForRequest, type ChaosOptions } from './spec';
+import { describeFaults, faultForRequest, parseFaults, type ChaosOptions } from './spec';
 
 export interface ProxyOptions {
     /** 监听端口；0 = 系统分配（测试用） */
@@ -30,23 +31,37 @@ export interface ProxyOptions {
      * 转发时额外加的头（例如 opencode 网关要的 `x-opencode-session`）。
      *
      * 为什么代理要管这个：provider 的私有约定按 **host** 认领（`opencode.ai`），
-     * 而请求到代理这里 host 已经变成 `127.0.0.1` 了 —— 那一层不认识它，就得由代理补。
+     * 而请求到代理这里 host 已变成 `127.0.0.1` —— 那一层不认识它，就得由代理补。
      */
     readonly headers?: Readonly<Record<string, string>>;
-    /** 单条 case 的响应帧上限（字节，缺省 4MB；超了只留前面那部分） */
+    /** 单条 case 的响应帧上限（字节，缺省 4MB） */
     readonly maxCaseBytes?: number;
     readonly now?: () => number;
     readonly log?: (line: string) => void;
 }
 
+/** 一次触发（`/__chaos/state` 回给 UI 看「刚才到底有没有生效」） */
+export interface ChaosTrigger {
+    readonly at: number;
+    readonly path: string;
+    readonly model?: string;
+    readonly fault: string;
+}
+
 export interface RunningProxy {
     readonly url: string;
     readonly close: () => Promise<void>;
-    /** 到目前为止处理了几个请求 / 写了几条 case */
     readonly stats: () => { requests: number; cases: number };
+    /** 运行时换剧本（等价于 `POST /__chaos/apply`）；返回人话描述 */
+    readonly apply: (chaos: ChaosOptions) => string;
+    /** 停掉注入（继续转发） */
+    readonly off: () => void;
+    /** 当前状态（UI 轮询这个） */
+    readonly state: () => { chaos: ChaosOptions; description: string; requests: number; cases: number; triggers: ChaosTrigger[] };
 }
 
 const DEFAULT_MAX_CASE_BYTES = 4 * 1024 * 1024;
+const MAX_TRIGGERS = 20;
 
 function delay(ms: number): Promise<void> {
     return new Promise((resolve) => {
@@ -72,7 +87,6 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
     });
 }
 
-/** 从请求体里抖出「模型 / 条数 / 是否流式」三个摘要字段；解析不了就当没有 */
 function summarizeRequest(body: Buffer): { model?: string; messages?: number; stream?: boolean } {
     try {
         const parsed = JSON.parse(body.toString('utf8')) as { model?: unknown; messages?: unknown; stream?: unknown };
@@ -86,42 +100,95 @@ function summarizeRequest(body: Buffer): { model?: string; messages?: number; st
     }
 }
 
-/**
- * 起代理。
- *
- * 注入时机刻意分两处：
- *   · `epipe` 在**读请求体之前**（客户端还在写 ⇒ 它拿到的是「写不进去」）；
- *   · `headers-delay` 在**转发之前**（这段静默就是首包长尾）；
- *   · `mid-stream-reset` 在**按 SSE 帧计数**之后（不能按 TCP 块数：几个小写会被合成一次读）。
- */
+/** `/__chaos/*` 的响应（本地控制面，永远 JSON） */
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+    const text = JSON.stringify(body, null, 2);
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text) });
+    res.end(text);
+}
+
 export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
     const now = options.now ?? (() => Date.now());
     const log = options.log ?? ((line: string) => console.log(line));
     const maxCaseBytes = options.maxCaseBytes ?? DEFAULT_MAX_CASE_BYTES;
     const record = options.record ?? 'failures';
+    let chaos: ChaosOptions = options.chaos ?? {};
     let requests = 0;
     let cases = 0;
+    const triggers: ChaosTrigger[] = [];
+
+    const describe = (): string => describeFaults(chaos.faults ?? [], chaos.failFirst);
 
     const server: Server = createServer((req, res) => {
+        // 控制面不进计数：它是 UI/CLI 在指挥，不是模型流量
+        if ((req.url ?? '').startsWith('/__chaos/')) {
+            void handleControl(req, res);
+            return;
+        }
         requests += 1;
         void handle(req, res, requests - 1, now());
     });
+
+    async function handleControl(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        const path = (req.url ?? '').replace(/\?.*$/, '');
+        try {
+            if (path === '/__chaos/state') {
+                sendJson(res, 200, {
+                    description: describe(),
+                    chaos: { faults: (chaos.faults ?? []).map((fault) => fault.kind), failFirst: chaos.failFirst ?? null, everyNth: chaos.everyNth ?? null },
+                    requests,
+                    cases,
+                    triggers,
+                });
+                return;
+            }
+            if (path === '/__chaos/off') {
+                chaos = {};
+                log('[chaos] 收到 off —— 注入已停，继续纯转发');
+                sendJson(res, 200, { ok: true, description: describe() });
+                return;
+            }
+            if (path === '/__chaos/apply' && (req.method ?? 'GET') === 'POST') {
+                const raw = (await readBody(req)).toString('utf8');
+                const input = JSON.parse(raw === '' ? '{}' : raw) as {
+                    faults?: string | readonly string[];
+                    failFirst?: number;
+                    everyNth?: number;
+                };
+                const list = typeof input.faults === 'string' ? input.faults : (input.faults ?? []).join(',');
+                const faults = parseFaults(list);
+                if (list.trim() !== '' && faults.length === 0) {
+                    sendJson(res, 400, { ok: false, error: `认不出来的剧本：${list}` });
+                    return;
+                }
+                chaos = {
+                    faults,
+                    ...(typeof input.failFirst === 'number' ? { failFirst: input.failFirst } : {}),
+                    ...(typeof input.everyNth === 'number' ? { everyNth: input.everyNth } : {}),
+                };
+                log(`[chaos] 收到 apply —— 现在生效：${describe()}`);
+                sendJson(res, 200, { ok: true, description: describe() });
+                return;
+            }
+            sendJson(res, 404, { ok: false, error: `没有这个控制端点：${path}` });
+        } catch (error) {
+            sendJson(res, 400, { ok: false, error: String(error) });
+        }
+    }
 
     function recordCase(input: {
         req: IncomingMessage;
         index: number;
         started: number;
         faultLabel: string;
-        injected: boolean;
-        kind: CaseKind;
-        /** 注入的剧本种类（不是注入就是 undefined） */
         fault?: ChaosCase['source']['fault'];
+        kind: CaseKind;
         response: CaseResponse;
         request: { bytes: number; model?: string; messages?: number; stream?: boolean };
     }): void {
         if (options.casesDir === undefined || record === 'off') return;
         const failed = input.kind !== 'ok';
-        if (record === 'failures' && !failed && !input.injected) return;
+        if (record === 'failures' && !failed && input.fault === undefined) return;
         const at = new Date(input.started).toISOString();
         const name = `${at.replace(/[:.]/g, '-')}-${String(input.index)}-${input.faultLabel}`;
         const item: ChaosCase = {
@@ -149,22 +216,23 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
     }
 
     async function handle(req: IncomingMessage, res: ServerResponse, index: number, started: number): Promise<void> {
-        const fault = faultForRequest(options.chaos ?? {}, index);
+        const fault = faultForRequest(chaos, index);
         const faultLabel = fault?.kind ?? 'pass';
 
-        // ① EPIPE：读完请求头就掐。客户端此刻还在写请求体 ⇒ 它拿到的是「请求没送达」。
+        // ① EPIPE：读完请求头就掐。客户端此刻可能还在写请求体 ⇒ 它拿到的是「请求没送达」。
         if (fault?.kind === 'epipe') {
             recordCase({
                 req,
                 index,
                 started,
                 faultLabel,
-                injected: true,
-                kind: 'transport',
                 fault: 'epipe',
+                kind: 'transport',
                 response: { mode: 'error', error: { code: 'EPIPE', message: 'write EPIPE（chaos 注入）' } },
                 request: { bytes: 0 },
             });
+            triggers.unshift({ at: started, path: req.url ?? '/', fault: 'epipe' });
+            if (triggers.length > MAX_TRIGGERS) triggers.pop();
             hardReset(req.socket);
             log(`[chaos] #${String(index)} epipe —— 掐掉 ${req.method ?? '?'} ${req.url ?? '?'}`);
             return;
@@ -179,7 +247,48 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
         }
         const summary = summarizeRequest(body);
 
-        // ② 首包长尾：先静默，再去上游。客户端量到的「request → headers」就是这段时间。
+        // ② HTTP 错误：直接回状态码 + JSON 错误体（测 429 / 401 / 500 的处理与话术）
+        if (fault?.kind === 'status') {
+            const payload = JSON.stringify({ error: { message: `chaos: 注入 HTTP ${String(fault.status)}`, type: 'chaos_injected' } });
+            res.writeHead(fault.status, { 'content-type': 'application/json; charset=utf-8' });
+            res.end(payload);
+            recordCase({
+                req,
+                index,
+                started,
+                faultLabel,
+                fault: 'status',
+                kind: classify({ status: fault.status }),
+                response: { mode: 'sse', status: fault.status, headersAfterMs: 0, frames: [{ at: 0, raw: payload }] },
+                request: { bytes: body.length, ...summary },
+            });
+            triggers.unshift({ at: started, path: req.url ?? '/', ...(summary.model === undefined ? {} : { model: summary.model }), fault: `status:${String(fault.status)}` });
+            if (triggers.length > MAX_TRIGGERS) triggers.pop();
+            log(`[chaos] #${String(index)} status → HTTP ${String(fault.status)}`);
+            return;
+        }
+
+        // ③ 空响应：200 + 一个字节都没有（测「上游说成功但没内容」）
+        if (fault?.kind === 'empty') {
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+            res.end();
+            recordCase({
+                req,
+                index,
+                started,
+                faultLabel,
+                fault: 'empty',
+                kind: 'empty',
+                response: { mode: 'sse', status: 200, headersAfterMs: 0, frames: [] },
+                request: { bytes: body.length, ...summary },
+            });
+            triggers.unshift({ at: started, path: req.url ?? '/', ...(summary.model === undefined ? {} : { model: summary.model }), fault: 'empty' });
+            if (triggers.length > MAX_TRIGGERS) triggers.pop();
+            log(`[chaos] #${String(index)} empty → 200 空响应体`);
+            return;
+        }
+
+        // ④ 首包长尾：先静默，再去上游
         if (fault?.kind === 'headers-delay') await delay(fault.ms);
 
         const target = `${options.upstream.replace(/\/$/, '')}${req.url ?? '/'}`;
@@ -202,9 +311,8 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                 index,
                 started,
                 faultLabel,
-                injected: true,
-                kind: classify({ errorCode: code ?? 'ECONNRESET' }),
                 ...(fault === undefined ? {} : { fault: fault.kind }),
+                kind: classify({ errorCode: code ?? 'ECONNRESET' }),
                 response: { mode: 'error', error: { code: code ?? 'unknown', message: String(error) } },
                 request: { bytes: body.length, ...summary },
             });
@@ -225,11 +333,9 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
         let resetAfterFrames: number | undefined;
         const decoder = new TextDecoder();
         const reader = upstream.body?.getReader();
-        /** 半帧缓冲：SSE 帧以空行分隔 */
         let pending = '';
         let frameCount = 0;
 
-        /** 收尾：落 case + 打一行。**掐断那条路也要走到**，否则「流中断」永远录不下来 */
         const finalize = (): void => {
             const response: CaseResponse = {
                 mode: 'sse',
@@ -243,7 +349,6 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                 index,
                 started,
                 faultLabel,
-                injected: fault !== undefined,
                 ...(fault === undefined ? {} : { fault: fault.kind }),
                 kind: classify({
                     status: upstream.status,
@@ -253,6 +358,15 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                 response,
                 request: { bytes: body.length, ...summary },
             });
+            if (fault !== undefined) {
+                triggers.unshift({
+                    at: started,
+                    path: req.url ?? '/',
+                    ...(summary.model === undefined ? {} : { model: summary.model }),
+                    fault: faultLabel,
+                });
+                if (triggers.length > MAX_TRIGGERS) triggers.pop();
+            }
             log(
                 `[chaos] #${String(index)} ${faultLabel} → HTTP ${String(upstream.status)} · 头 ${String(headersAfterMs)}ms · ${String(frames.length)} 帧${resetAfterFrames === undefined ? '' : '（中途掐断）'}`,
             );
@@ -271,7 +385,6 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                     pending = pending.slice(cut + 2);
                     frameCount += 1;
                     if (fault?.kind === 'mid-stream-reset' && frameCount > fault.afterChunks) {
-                        // ③ 流中断：先让已写出的帧真的到客户端（否则它只看到「一上来就断」），再 RST
                         resetAfterFrames = frameCount - 1;
                         await delay(20);
                         hardReset(res.socket);
@@ -279,6 +392,7 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                         finalize();
                         return;
                     }
+                    if (fault?.kind === 'slow-chunks') await delay(fault.betweenMs);
                     if (bytes < maxCaseBytes) {
                         bytes += Buffer.byteLength(frame, 'utf8');
                         frames.push({ at: now() - started, raw: frame });
@@ -300,9 +414,8 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
         server.listen(options.port, options.host ?? '127.0.0.1', () => {
             const address = server.address() as AddressInfo;
             const url = `http://${options.host ?? '127.0.0.1'}:${String(address.port)}`;
-            log(
-                `[chaos] 监听 ${url} → 上游 ${options.upstream}｜${describeFaults(options.chaos?.faults ?? [], options.chaos?.failFirst)}`,
-            );
+            log(`[chaos] 监听 ${url} → 上游 ${options.upstream}｜${describe()}`);
+            log(`[chaos] 指挥接口：POST ${url}/__chaos/apply ｜ /__chaos/off ｜ GET /__chaos/state`);
             resolve({
                 url,
                 close: () =>
@@ -310,6 +423,15 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                         server.close((error) => (error === undefined ? done() : fail(error)));
                     }),
                 stats: () => ({ requests, cases }),
+                apply: (next) => {
+                    chaos = next;
+                    log(`[chaos] 剧本已更新：${describe()}`);
+                    return describe();
+                },
+                off: () => {
+                    chaos = {};
+                },
+                state: () => ({ chaos, description: describe(), requests, cases, triggers }),
             });
         });
     });

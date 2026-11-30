@@ -1,0 +1,24 @@
+// index.ts —— dev-chaos 的对外出口（CLI 与测试都从这里取）。
+
+export { startChaosProxy, type ChaosTrigger, type ProxyOptions, type RunningProxy } from './proxy';
+export { startReplay, type ReplayOptions, type RunningReplay } from './replay';
+export {
+    classify,
+    listCases,
+    readCase,
+    writeCase,
+    casePath,
+    type CaseKind,
+    type CaseResponse,
+    type ChaosCase,
+} from './case';
+export {
+    describeFaults,
+    faultForRequest,
+    parseDuration,
+    parseFault,
+    parseFaults,
+    type ChaosOptions,
+    type FaultSpec,
+} from './spec';
+export { startControlClient, type ControlState } from './control';

@@ -13,7 +13,13 @@ export type FaultSpec =
     /** 拖这么久才把响应交回去（复现首包长尾：实测过 96.5s / 120.3s）；毫秒 */
     | { kind: 'headers-delay'; ms: number }
     /** 响应体吐够 N 块后掐断（复现「流到一半没了」） */
-    | { kind: 'mid-stream-reset'; afterChunks: number };
+    | { kind: 'mid-stream-reset'; afterChunks: number }
+    /** 直接回一个 HTTP 错误（复现 429 限流 / 401 鉴权 / 500 上游炸），带 JSON 错误体 */
+    | { kind: 'status'; status: number }
+    /** 200 但流里一个字节都没有（复现「空响应」） */
+    | { kind: 'empty' }
+    /** 块之间拖这么久（复现「吐着吐着哑了」，测 idle 判死与进度档位） */
+    | { kind: 'slow-chunks'; betweenMs: number };
 
 export interface ChaosOptions {
     /** 剧本（可多条，同时生效：先按顺序判，一条命中就走那条） */
@@ -25,9 +31,11 @@ export interface ChaosOptions {
      * 全程坏只能验「最终报错」那一半。`0`/缺省 = 全程注入。
      */
     readonly failFirst?: number;
+    /** 每 N 个请求坏一次（缺省/0/1 = 每个都坏） */
+    readonly everyNth?: number;
 }
 
-const PATTERN = /^(epipe|headers-delay|mid-stream-reset)(?:[=@](.+))?$/;
+const PATTERN = /^(epipe|headers-delay|mid-stream-reset|status|empty|slow-chunks)(?:[=@](.+))?$/;
 
 /** `120s` / `1.5s` / `250ms` / `120000` → 毫秒 */
 export function parseDuration(text: string): number | undefined {
@@ -47,7 +55,16 @@ export function parseFault(raw: string): FaultSpec | undefined {
     if (m === null) return undefined;
     const [, kind, arg] = m;
     if (kind === 'epipe') return { kind: 'epipe' };
+    if (kind === 'empty') return { kind: 'empty' };
     if (arg === undefined) return undefined;
+    if (kind === 'status') {
+        const status = Number(arg);
+        return Number.isInteger(status) && status >= 400 && status <= 599 ? { kind: 'status', status } : undefined;
+    }
+    if (kind === 'slow-chunks') {
+        const betweenMs = parseDuration(arg);
+        return betweenMs === undefined ? undefined : { kind: 'slow-chunks', betweenMs };
+    }
     if (kind === 'headers-delay') {
         const ms = parseDuration(arg);
         return ms === undefined ? undefined : { kind: 'headers-delay', ms };
@@ -77,6 +94,12 @@ export function describeFaults(faults: readonly FaultSpec[], failFirst?: number)
                     return `响应头延迟 ${String(fault.ms)}ms`;
                 case 'mid-stream-reset':
                     return `吐 ${String(fault.afterChunks)} 块后断流`;
+                case 'status':
+                    return `直接回 HTTP ${String(fault.status)}`;
+                case 'empty':
+                    return '回一个空响应体';
+                case 'slow-chunks':
+                    return `块之间拖 ${String(fault.betweenMs)}ms`;
             }
         })
         .join(' + ');
@@ -91,5 +114,8 @@ export function describeFaults(faults: readonly FaultSpec[], failFirst?: number)
  */
 export function faultForRequest(options: ChaosOptions, requestIndex: number): FaultSpec | undefined {
     if (options.failFirst !== undefined && options.failFirst > 0 && requestIndex >= options.failFirst) return undefined;
+    // 每 N 个请求坏一次（N=3 ⇒ 第 0、3、6… 个）：用来造「偶发」而不是「必坏」
+    if (options.everyNth !== undefined && options.everyNth > 1 && requestIndex % options.everyNth !== 0) return undefined;
+    // 剧本按顺序取**第一条**：多条同时给时，先写的说了算（避免两个脚本互相打架时结果不可预期）
     return options.faults?.[0];
 }

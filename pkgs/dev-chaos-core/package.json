@@ -1,8 +1,8 @@
 {
-  "name": "@diy-agent/dev-chaos",
+  "name": "@diy-agent/dev-chaos-core",
   "version": "0.1.0",
   "private": true,
-  "description": "故障注入 / 录制 / 回放代理：把模型网关换成可控的一跳，造 EPIPE、首包长尾、流中断（开发工具，不进产品）",
+  "description": "故障注入 / 录制 / 回放引擎：场景、代理、控制端点（无 UI、无 CLI）",
   "files": [
     "src/"
   ],

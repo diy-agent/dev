@@ -21,6 +21,8 @@
 | `pkgs/dev-core/` | `@diy-agent/dev-core`：dev 启动器业务层（静态发现 / 运行时对账 / 启停动作），无 UI 无 Electron |
 | `pkgs/dev-page/` | `@diy-agent/dev-page`：dev 启动器页面插件，出两页 —— 「应用」（主进程方法表 + 裸 DOM renderer）与「外部仓库」（ref 同步 / 添加 / 移除） |
 | `apps/dev/` | `@diy-agent/app-dev`：装配器（插件清单 + 窗口入口 + renderer 打包入口），≤100 行。命令：`./sha.sh build`（只出产物，固定 `build/app/`）、`./sha.sh run <launch> [--home P] [--name N]`（lab / staging；缺省数据根 `build/<launch>/home`）、`./sha.sh app list|new|stop`（多实例：显式数据根 + 自报名字，**无槽位**）、`./sha.sh -h` 看全部 |
+| `pkgs/dev-chaos-core/` | `@diy-agent/dev-chaos-core`：**故障注入/录制/回放引擎**（场景剧本、代理、控制端点、case、回放）。无 UI、无 CLI |
+| `pkgs/dev-chaos-cli/` | `@diy-agent/dev-chaos-cli`：`./sha.sh chaos` 的入口（proxy / replay / ls / demo / apply / off / state） |
 | `docs/` | 历史架构文档（Python 时代，只读参考） |
 | `skills/` | 项目级 skills（git-cleanup / win-file-unlock） |
 | `archive/` | Python 时代 CLI 归档，只读 |

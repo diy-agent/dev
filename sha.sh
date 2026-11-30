@@ -105,6 +105,8 @@ test() {
 #: 构建本仓所有包
 build() {
   ( cd pkgs/dev-ref && ./sha.sh build )
+  ( cd pkgs/dev-chaos-core && ./sha.sh build )
+  ( cd pkgs/dev-chaos-cli && ./sha.sh build )
   ( cd pkgs/dev-core && ./sha.sh build )
   ( cd pkgs/dev-page && ./sha.sh build )
 }
@@ -118,7 +120,7 @@ dev() {
 #: 故障注入 / 录制 / 回放代理（模型网关换成可控的一跳；产品代码一行不改）
 #: 用法: ./sha.sh chaos proxy|replay|ls [...]（-h 看全部）
 chaos() {
-  run npx tsx "$SCRIPT_DIR/pkgs/dev-chaos/src/cli.ts" "$@"
+  run npx tsx "$SCRIPT_DIR/pkgs/dev-chaos-cli/src/cli.ts" "$@"
 }
 
 #: 本机指标库 VictoriaMetrics（dev 启动自动拉起；CLI：status / targets / open / query / url）

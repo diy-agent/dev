@@ -1,0 +1,32 @@
+{
+  "name": "@diy-agent/dev-chaos-cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "`./sha.sh chaos` 的入口：proxy / replay / ls / demo / apply / off / state",
+  "files": [
+    "src/"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@diy-agent/dev-chaos-core": "file:../dev-chaos-core"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "oxfmt": "^0.57.0",
+    "oxlint": "^1.72.0",
+    "tsx": "^4.23.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  }
+}

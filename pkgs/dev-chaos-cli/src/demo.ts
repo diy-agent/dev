@@ -13,9 +13,9 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { listCases } from './case';
-import { startChaosProxy } from './proxy';
-import { parseFaults, type FaultSpec } from './spec';
+import { listCases } from '@diy-agent/dev-chaos-core';
+import { startChaosProxy } from '@diy-agent/dev-chaos-core';
+import { parseFaults, startControlClient, type FaultSpec } from '@diy-agent/dev-chaos-core';
 
 export interface DemoOptions {
     readonly fault?: string;
@@ -65,16 +65,17 @@ export async function runDemo(options: DemoOptions = {}): Promise<number> {
         'utf8',
     );
 
+    // 刻意**不用启动参数**注入，而是走控制接口 —— 演示的就是「dev 侧指挥 → diy2 侧看效果」这条链
     const proxy = await startChaosProxy({
         port,
         upstream: 'https://opencode.ai',
-        chaos: { faults },
         casesDir: cases,
         record: 'all',
         headers: { 'x-opencode-session': 'chaos-demo' },
         log: (line) => log(`  ${line}`),
     });
-    log(`\n[demo] 代理 ${proxy.url}｜剧本：${options.fault ?? 'headers-delay=3s'}｜上游 https://opencode.ai`);
+    const applied = await startControlClient(proxy.url).apply({ faults: options.fault ?? 'headers-delay=3s' });
+    log(`\n[demo] 代理 ${proxy.url}｜控制面已 apply：${applied.description}｜上游 https://opencode.ai`);
 
     // 让产品代码认这个临时数据根（providers 每次调用读 process.env）
     process.env['DIY_MODEL_CONFIG'] = join(home, 'model.yaml');

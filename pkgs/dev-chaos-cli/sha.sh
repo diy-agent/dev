@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# pkgs/dev-chaos — 故障注入 / 录制 / 回放代理（开发工具）
+# pkgs/dev-chaos-cli — `./sha.sh chaos` 入口
 #
 # ── 编写规则 ────────────────────────────────────
 # 1. 定义函数即为子命令：`foo() { ... }` → `./sha.sh foo`

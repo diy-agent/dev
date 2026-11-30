@@ -11,11 +11,11 @@
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { listCases, readCase, type ChaosCase } from './case';
+import { listCases, readCase, startControlClient, type ChaosCase } from '@diy-agent/dev-chaos-core';
 import { runDemo } from './demo';
-import { startChaosProxy } from './proxy';
-import { startReplay } from './replay';
-import { describeFaults, parseFaults } from './spec';
+import { startChaosProxy } from '@diy-agent/dev-chaos-core';
+import { startReplay } from '@diy-agent/dev-chaos-core';
+import { describeFaults, parseFaults } from '@diy-agent/dev-chaos-core';
 
 const USAGE = `用法：./sha.sh chaos <命令> [选项]
 
@@ -28,6 +28,7 @@ const USAGE = `用法：./sha.sh chaos <命令> [选项]
       --cases <dir>          录制目录，缺省 <dev>/build/chaos/cases
       --record <mode>        failures（缺省）/ all / off
       --header <k:v>         转发时补的请求头（可重复；如 x-opencode-session=demo）
+      （apply 还认 --fail-first <n> / --every-nth <n>）
       --quiet                不打印每条请求
 
   replay <case.json|目录> [--port <n>] [--quiet]
@@ -35,6 +36,10 @@ const USAGE = `用法：./sha.sh chaos <命令> [选项]
 
   ls [--cases <dir>]
       列出录到的 case（按分类分组）
+
+  apply   <剧本> [--port <n>]    运行时换剧本（不重启代理）—— dev UI 走的就是这条控制面
+  off     [--port <n>]           停掉注入，继续纯转发
+  state   [--port <n>]           当前生效 + 最近触发（UI 轮询这个）
 
   demo [--fault <剧本>] [--port <n>]
       一条命令跑完整套：造临时数据根 → 起代理 → 用**产品代码**打一发 → 打印四个时刻
@@ -81,6 +86,38 @@ async function main(argv: readonly string[]): Promise<number> {
     if (command === undefined || ['-h', '--help', 'help'].includes(command)) {
         process.stdout.write(USAGE);
         return 0;
+    }
+
+    if (command === 'apply' || command === 'off' || command === 'state') {
+        const port = argValue(rest, 'port') ?? '4517';
+        const client = startControlClient(`http://127.0.0.1:${port}`);
+        try {
+            if (command === 'apply') {
+                const spec = rest.find((item) => !item.startsWith('--') && !/^\d+$/.test(item));
+                if (spec === undefined) {
+                    process.stderr.write('apply：缺剧本（例：./sha.sh chaos apply status=429）\n');
+                    return 2;
+                }
+                const next = await client.apply({
+                    faults: spec,
+                    ...(argValue(rest, 'failFirst') === undefined ? {} : { failFirst: Number(argValue(rest, 'fail-first')) }),
+                    ...(argValue(rest, 'everyNth') === undefined ? {} : { everyNth: Number(argValue(rest, 'every-nth')) }),
+                });
+                process.stdout.write(`已生效：${next.description}\n`);
+                return 0;
+            }
+            if (command === 'off') {
+                const next = await client.off();
+                process.stdout.write(`已停注入：${next.description}\n`);
+                return 0;
+            }
+            const state = await client.state();
+            process.stdout.write(`${JSON.stringify(state, null, 2)}\n`);
+            return 0;
+        } catch (error) {
+            process.stderr.write(`连不上代理的指挥接口（127.0.0.1:${port}）：${String(error)}\n`);
+            return 2;
+        }
     }
 
     if (command === 'demo') {
