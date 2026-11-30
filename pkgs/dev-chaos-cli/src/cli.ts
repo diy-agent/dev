@@ -38,6 +38,8 @@ const USAGE = `用法：./sha.sh chaos <命令> [选项]
   ls [--cases <dir>]
       列出录到的 case（按分类分组）
 
+  ui      [--port <n>]           打印（并尝试打开）指挥面板地址
+
   apply   <剧本> [--port <n>]    运行时换剧本（不重启代理）—— dev UI 走的就是这条控制面
   off     [--port <n>]           停掉注入，继续纯转发
   state   [--port <n>]           当前生效 + 最近触发（UI 轮询这个）
@@ -89,6 +91,18 @@ async function main(argv: readonly string[]): Promise<number> {
     const [command, ...rest] = argv;
     if (command === undefined || ['-h', '--help', 'help'].includes(command)) {
         process.stdout.write(USAGE);
+        return 0;
+    }
+
+    if (command === 'ui') {
+        const port = argValue(rest, 'port') ?? '4517';
+        const url = `http://127.0.0.1:${port}/__chaos/ui`;
+        process.stdout.write(`指挥面板：${url}\n`);
+        if (!argFlag(rest, 'no-open')) {
+            const { spawn } = await import('node:child_process');
+            const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
+            spawn(opener, [url], { stdio: 'ignore', detached: true }).unref();
+        }
         return 0;
     }
 

@@ -22,3 +22,4 @@ export {
     type FaultSpec,
 } from './spec';
 export { startControlClient, type ControlState } from './control';
+export { uiHtml } from './ui';

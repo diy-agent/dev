@@ -15,6 +15,7 @@ import type { AddressInfo, Socket } from 'node:net';
 
 import { classify, writeCase, type CaseKind, type CaseResponse, type ChaosCase } from './case';
 import { describeFaults, faultForRequest, parseFaults, type ChaosOptions } from './spec';
+import { uiHtml } from './ui';
 
 export interface ProxyOptions {
     /** 监听端口；0 = 系统分配（测试用） */
@@ -132,6 +133,13 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
     async function handleControl(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const path = (req.url ?? '').replace(/\?.*$/, '');
         try {
+            // 指挥面板（就是本文件上面那套控制端点的人形包装；不引前端框架，打开即用）
+            if (path === '/__chaos/ui' || path === '/__chaos' || path === '/') {
+                const html = uiHtml();
+                res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(html) });
+                res.end(html);
+                return;
+            }
             if (path === '/__chaos/state') {
                 sendJson(res, 200, {
                     description: describe(),
