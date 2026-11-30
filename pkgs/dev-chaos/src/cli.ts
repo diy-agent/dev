@@ -12,6 +12,7 @@ import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { listCases, readCase, type ChaosCase } from './case';
+import { runDemo } from './demo';
 import { startChaosProxy } from './proxy';
 import { startReplay } from './replay';
 import { describeFaults, parseFaults } from './spec';
@@ -34,6 +35,10 @@ const USAGE = `用法：./sha.sh chaos <命令> [选项]
 
   ls [--cases <dir>]
       列出录到的 case（按分类分组）
+
+  demo [--fault <剧本>] [--port <n>]
+      一条命令跑完整套：造临时数据根 → 起代理 → 用**产品代码**打一发 → 打印四个时刻
+      （不需要改 diy2 的任何配置；缺省注入 headers-delay=3s）
 
 例：
   # 造「请求没送达」，让 diy2 的重试真的跑一次（第 1 个请求坏，之后正常）
@@ -76,6 +81,13 @@ async function main(argv: readonly string[]): Promise<number> {
     if (command === undefined || ['-h', '--help', 'help'].includes(command)) {
         process.stdout.write(USAGE);
         return 0;
+    }
+
+    if (command === 'demo') {
+        return await runDemo({
+            ...(argValue(rest, 'fault') === undefined ? {} : { fault: argValue(rest, 'fault')! }),
+            ...(argValue(rest, 'port') === undefined ? {} : { port: Number(argValue(rest, 'port')) }),
+        });
     }
 
     if (command === 'ls') {
