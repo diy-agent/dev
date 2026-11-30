@@ -162,6 +162,7 @@ function renderCases(cases) {
     const budget = [
       c.injection.failFirst ? '只坏前 ' + c.injection.failFirst + ' 个' : '',
       c.injection.everyNth && c.injection.everyNth > 1 ? '每 ' + c.injection.everyNth + ' 个坏一次' : '',
+      c.injection.maxHits ? '最多 ' + c.injection.maxHits + ' 次后自动停' : '',
     ].filter(Boolean).join(' · ');
     card.innerHTML =
       '<h3>' + c.title + '</h3>' +
@@ -181,7 +182,10 @@ function renderCases(cases) {
 
 function paint(state) {
   $('dot').classList.toggle('on', state.description && state.description !== '不注入（纯代理）');
-  $('now').textContent = state.description || '—';
+  const left = state.chaos && state.chaos.maxHits
+    ? '（剩 ' + Math.max(0, state.chaos.maxHits - (state.chaos.hits || 0)) + '/' + state.chaos.maxHits + ' 次）'
+    : '';
+  $('now').textContent = (state.description || '—') + left;
   $('counts').textContent = '请求 ' + state.requests + ' · 录制 ' + state.cases;
   const ul = $('triggers');
   ul.innerHTML = '';

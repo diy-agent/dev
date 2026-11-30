@@ -14,6 +14,8 @@ export interface CaseInjection {
     readonly faults: string;
     readonly failFirst?: number;
     readonly everyNth?: number;
+    /** 命中多少次后自动失效（缺省 1：这类用例大多只需要「坏一次」看反应） */
+    readonly maxHits?: number;
 }
 
 export interface TestCase {
@@ -70,7 +72,7 @@ export const TEST_CASES: readonly TestCase[] = [
         id: 'stream-slow',
         title: '块间慢 800ms',
         intent: '流中的静默与「首包静默」是两回事：它该被判得更快（idle 60s），但不该在 800ms 就报错',
-        injection: { faults: 'slow-chunks=800ms', failFirst: 1 },
+        injection: { faults: 'slow-chunks=800ms', failFirst: 1, maxHits: 2 },
         steps: ['发一句话', '文字应一段一段地慢慢出现（不是一次性出来）', '全程**不报错**，收尾正常'],
         verify: '四时刻里 totalMs − firstChunkMs 应明显变大（帧数 × 800ms 量级）',
     },
@@ -85,7 +87,7 @@ export const TEST_CASES: readonly TestCase[] = [
         id: 'rate-limit',
         title: '网关限流 429',
         intent: '429 不是可自愈的传输失败：不该盲目重试，话术要表意（限流，稍后重试）',
-        injection: { faults: 'status=429', everyNth: 1 },
+        injection: { faults: 'status=429', maxHits: 1 },
         steps: ['发一句话', '应出现「模型网关限流（429），稍后重试」', '本轮失败，且**不应**看到重试 notice'],
     },
     {

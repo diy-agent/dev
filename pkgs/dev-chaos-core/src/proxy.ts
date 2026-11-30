@@ -115,6 +115,8 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
     const maxCaseBytes = options.maxCaseBytes ?? DEFAULT_MAX_CASE_BYTES;
     const record = options.record ?? 'failures';
     let chaos: ChaosOptions = options.chaos ?? {};
+    /** 本次 apply 之后**已经注入过**几个请求（预算 maxHits 用它；apply/off 都清零） */
+    let hits = 0;
     let requests = 0;
     let cases = 0;
     const triggers: ChaosTrigger[] = [];
@@ -144,7 +146,13 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
             if (path === '/__chaos/state') {
                 sendJson(res, 200, {
                     description: describe(),
-                    chaos: { faults: (chaos.faults ?? []).map((fault) => fault.kind), failFirst: chaos.failFirst ?? null, everyNth: chaos.everyNth ?? null },
+                    chaos: {
+                        faults: (chaos.faults ?? []).map((fault) => fault.kind),
+                        failFirst: chaos.failFirst ?? null,
+                        everyNth: chaos.everyNth ?? null,
+                        maxHits: chaos.maxHits ?? null,
+                        hits,
+                    },
                     requests,
                     cases,
                     triggers,
@@ -157,6 +165,7 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
             }
             if (path === '/__chaos/off') {
                 chaos = {};
+                hits = 0;
                 log('[chaos] 收到 off —— 注入已停，继续纯转发');
                 sendJson(res, 200, { ok: true, description: describe() });
                 return;
@@ -167,6 +176,7 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                     faults?: string | readonly string[];
                     failFirst?: number;
                     everyNth?: number;
+                    maxHits?: number;
                     caseId?: string;
                 };
                 // 直接给用例 id：剧本与预算以 `cases.ts` 为准（面板不重复一份规则）
@@ -176,7 +186,7 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                     return;
                 }
                 // 归一成同一种形状：用例那边是 `injection`，手填那边是 `faults`/`failFirst`/`everyNth`
-                const effective: { faults: string; failFirst?: number; everyNth?: number } =
+                const effective: { faults: string; failFirst?: number; everyNth?: number; maxHits?: number } =
                     fromCase === undefined
                         ? {
                               faults:
@@ -185,6 +195,7 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                                       : (input.faults ?? []).join(','),
                               ...(typeof input.failFirst === 'number' ? { failFirst: input.failFirst } : {}),
                               ...(typeof input.everyNth === 'number' ? { everyNth: input.everyNth } : {}),
+                              ...(typeof input.maxHits === 'number' ? { maxHits: input.maxHits } : {}),
                           }
                         : fromCase.injection;
                 const list = effective.faults;
@@ -201,7 +212,11 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                     ...(typeof effective.everyNth === 'number' && effective.everyNth > 1
                         ? { everyNth: effective.everyNth }
                         : {}),
+                    ...(typeof effective.maxHits === 'number' && effective.maxHits > 0
+                        ? { maxHits: effective.maxHits }
+                        : {}),
                 };
+                hits = 0;
                 log(`[chaos] 收到 apply${fromCase === undefined ? '' : `（用例 ${fromCase.id}）`} —— 现在生效：${describe()}`);
                 sendJson(res, 200, { ok: true, description: describe() });
                 return;
@@ -252,7 +267,14 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
     }
 
     async function handle(req: IncomingMessage, res: ServerResponse, index: number, started: number): Promise<void> {
+        // 预算用完 ⇒ 自动停注入（「忘了关」是最常见的人为事故，别指望人回来点停）
+        if (chaos.maxHits !== undefined && hits >= chaos.maxHits) {
+            chaos = {};
+            hits = 0;
+            log('[chaos] 预算用完 —— 注入已自动停止（继续纯转发）');
+        }
         const fault = faultForRequest(chaos, index);
+        if (fault !== undefined) hits += 1;
         const faultLabel = fault?.kind ?? 'pass';
 
         // ① EPIPE：读完请求头就掐。客户端此刻可能还在写请求体 ⇒ 它拿到的是「请求没送达」。

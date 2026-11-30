@@ -33,6 +33,13 @@ export interface ChaosOptions {
     readonly failFirst?: number;
     /** 每 N 个请求坏一次（缺省/0/1 = 每个都坏） */
     readonly everyNth?: number;
+    /**
+     * 命中多少次后自动失效。
+     *
+     * 加这个的理由是「忘了关」：注入一开，人过一会儿就忘了自己开过，然后以为产品坏了。
+     * 面板/CLI 都能设，`state` 里能看到还剩几次。
+     */
+    readonly maxHits?: number;
 }
 
 const PATTERN = /^(epipe|headers-delay|mid-stream-reset|status|empty|slow-chunks)(?:[=@](.+))?$/;

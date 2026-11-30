@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 
 import { listCases } from '@diy-agent/dev-chaos-core';
 import { startChaosProxy } from '@diy-agent/dev-chaos-core';
-import { parseFaults, startControlClient, type FaultSpec } from '@diy-agent/dev-chaos-core';
+import { startControlClient } from '@diy-agent/dev-chaos-core';
 
 export interface DemoOptions {
     readonly fault?: string;
@@ -42,7 +42,6 @@ function findApiKey(home: string): string | undefined {
 export async function runDemo(options: DemoOptions = {}): Promise<number> {
     const log = options.log ?? ((line: string) => console.log(line));
     const port = options.port ?? 4517;
-    const faults: FaultSpec[] = parseFaults(options.fault ?? 'headers-delay=3s');
     const diyRoot = options.diyHome ?? join(homedir(), 'git', 'diy', 'diy');
     const providersPath = join(diyRoot, 'pkgs.ts', 'agent', 'entity-runtime', 'src', 'providers.ts');
 
