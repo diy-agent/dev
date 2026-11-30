@@ -24,3 +24,4 @@ export {
 export { startControlClient, type ControlState } from './control';
 export { uiHtml } from './ui';
 export { TEST_CASES, findCase, type CaseInjection, type TestCase } from './cases';
+export { isProductCase, productCaseToChaosCase, type ImportOutcome, type ProductCase } from './import';

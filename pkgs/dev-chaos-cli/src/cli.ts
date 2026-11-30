@@ -8,10 +8,19 @@
 //
 // 不用 commander/clack 之类的库：只有三个子命令，手写 argv 更省（也少一个依赖要跟上主仓版本）。
 
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { listCases, readCase, startControlClient, TEST_CASES, type ChaosCase } from '@diy-agent/dev-chaos-core';
+import {
+    isProductCase,
+    listCases,
+    productCaseToChaosCase,
+    readCase,
+    startControlClient,
+    TEST_CASES,
+    writeCase,
+    type ChaosCase,
+} from '@diy-agent/dev-chaos-core';
 import { runDemo } from './demo';
 import { runPoint } from './point';
 import { startChaosProxy } from '@diy-agent/dev-chaos-core';
@@ -34,6 +43,10 @@ const USAGE = `用法：./sha.sh chaos <命令> [选项]
 
   replay <case.json|目录> [--port <n>] [--quiet]
       按 case 重放；给目录时把目录下全部 case 按顺序循环
+
+  import <产品 case 文件|目录> [--cases <dir>] [--dry-run]
+      把产品侧留的失败（<home>/cases/<code>/*.json）转成能重放的 case
+      （有损：帧边界已丢、只有开头一截 —— 每条都会打印降级说明）
 
   ls [--cases <dir>]
       列出录到的 case（按分类分组）
@@ -75,6 +88,24 @@ function argFlag(argv: readonly string[], name: string): boolean {
 function defaultCasesDir(): string {
     // 仓库根下的 build/（已被 .gitignore 覆盖）：录到的东西不随代码走
     return join(import.meta.dirname, '..', '..', '..', 'build', 'chaos', 'cases');
+}
+
+/** 递归收集目录下的 .json（产品 cases 是 `<root>/<code>/<turn>.json` 两层） */
+function collectJson(input: string): string[] {
+    const path = resolve(input);
+    let entries;
+    try {
+        entries = readdirSync(path, { withFileTypes: true });
+    } catch {
+        return [path];
+    }
+    const out: string[] = [];
+    for (const entry of entries) {
+        const child = join(path, entry.name);
+        if (entry.isDirectory()) out.push(...collectJson(child));
+        else if (entry.name.endsWith('.json')) out.push(child);
+    }
+    return out.sort();
 }
 
 /** 展开 `replay` 的入参：一条文件或一个目录（目录下所有 kind 子目录里的 case） */
@@ -173,6 +204,53 @@ async function main(argv: readonly string[]): Promise<number> {
             ...(argValue(rest, 'fault') === undefined ? {} : { fault: argValue(rest, 'fault')! }),
             ...(argValue(rest, 'port') === undefined ? {} : { port: Number(argValue(rest, 'port')) }),
         });
+    }
+
+    if (command === 'import') {
+        const input = rest.find((item) => !item.startsWith('--'));
+        if (input === undefined) {
+            process.stderr.write('import：缺产品 case 路径（文件或目录，形如 <home>/cases）\n');
+            return 2;
+        }
+        const outDir = resolve(argValue(rest, 'cases') ?? defaultCasesDir());
+        const dryRun = argFlag(rest, 'dry-run');
+        const files = collectJson(input);
+        let imported = 0;
+        let skipped = 0;
+        for (const [index, file] of files.entries()) {
+            let raw: unknown;
+            try {
+                raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+            } catch {
+                skipped += 1;
+                process.stdout.write(`✗ ${file}：不是合法 JSON\n`);
+                continue;
+            }
+            if (!isProductCase(raw)) {
+                skipped += 1;
+                process.stdout.write(`✗ ${file}：不像产品 case（没有 turnId / timing）\n`);
+                continue;
+            }
+            const outcome = productCaseToChaosCase(raw, index);
+            if (outcome.item === undefined) {
+                skipped += 1;
+                process.stdout.write(`✗ ${file}：${outcome.skipped ?? '转不了'}\n`);
+                continue;
+            }
+            const item = outcome.item;
+            imported += 1;
+            const target = dryRun ? '(dry-run 不落盘)' : writeCase(outDir, item);
+            process.stdout.write(`✓ ${item.kind}/${item.name}${dryRun ? '' : `  → ${target}`}\n`);
+            for (const note of outcome.notes) process.stdout.write(`    · ${note}\n`);
+        }
+        process.stdout.write(
+            `\n共 ${String(files.length)} 个文件：转成 ${String(imported)} 条，跳过 ${String(skipped)} 条` +
+                `${dryRun ? '（dry-run）' : `（${outDir}）`}\n`,
+        );
+        if (imported > 0 && !dryRun) {
+            process.stdout.write(`看重放：./sha.sh chaos replay ${outDir}\n`);
+        }
+        return imported > 0 || skipped === 0 ? 0 : 1;
     }
 
     if (command === 'ls') {

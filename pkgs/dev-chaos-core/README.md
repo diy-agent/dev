@@ -28,6 +28,32 @@
 
 三种剧本：`epipe` / `headers-delay=120s` / `mid-stream-reset@5`（逗号可并列）。
 
+## 从产品 case 重放（线上撞到的那一轮）
+
+产品在失败时会自己留一份 case（`<home>/cases/<code>/<turnId>.json`：失败事实 + 四时刻 + 响应开头
+≤16KB）。这份东西**不需要重新联网**就能演一遍：
+
+```bash
+# ① 把产品留的 case 转成能重放的（文件或整个目录；有损的地方每条都会打印出来）
+./sha.sh chaos import <lab 数据根>/cases
+#    ✓ status/gateway_429_turn-mx3gpyca → build/chaos/cases/status/…json
+#      · 帧边界已丢（产品把字节解成一段文本）：整块 70 字节当一帧吐出
+
+# ② 放（默认 4517，被代理占着就换一个）
+./sha.sh chaos replay build/chaos/cases --port 4518
+
+# ③ 让 lab 走它：把 providers.custom.yaml 的 api 指到 127.0.0.1:4518，重启 lab；
+#    再在界面里发一句话 —— 应看到与线上同一档的失败（同一个 code、同样的可重试结论）
+```
+
+**哪些会失真**（转换时逐条打印）：
+
+- **帧边界丢了**：产品把字节解码成一段文本才留，所以只能整块当一帧吐出去。
+  「首包 96s / 吐 5 块断流」这种**按帧**的时序，产品侧留档是从头一帧一起收到的 —— 想精确重演，
+  仍然要走代理现场录（`chaos proxy --record all`）。
+- **只有开头一截**（16KB）：后面本来还有多少，只有 case 里的 `bytes` 这个数字能证明。
+- **请求体没有**：产品刻意不存（那是会话数据）。重放只回响应，不看请求。
+
 ## 为什么是代理
 
 - 回放要能在**真实链路**（provider → agent → session → RPC → UI）上重演，跨进程喂不进去字节；
