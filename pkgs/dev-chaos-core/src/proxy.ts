@@ -117,6 +117,14 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
     let chaos: ChaosOptions = options.chaos ?? {};
     /** 本次 apply 之后**已经注入过**几个请求（预算 maxHits 用它；apply/off 都清零） */
     let hits = 0;
+    /**
+     * 本次 apply 之后**收到过**几个请求。
+     *
+     * 为什么不用全局序号：`failFirst` / `everyNth` 说的是「这次场景下的第几个请求」。
+     * 以前喂给它们的是代理的**全局**请求计数 —— 代理跑过几次之后 `failFirst: 1` 永远
+     * 落不到新的请求上，现象就是「点了用例，lab 里毫无反应」（2026-11-30 用户实测踩到）。
+     */
+    let sinceApply = 0;
     let requests = 0;
     let cases = 0;
     const triggers: ChaosTrigger[] = [];
@@ -166,6 +174,7 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
             if (path === '/__chaos/off') {
                 chaos = {};
                 hits = 0;
+                sinceApply = 0;
                 log('[chaos] 收到 off —— 注入已停，继续纯转发');
                 sendJson(res, 200, { ok: true, description: describe() });
                 return;
@@ -217,6 +226,7 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                         : {}),
                 };
                 hits = 0;
+                sinceApply = 0;
                 log(`[chaos] 收到 apply${fromCase === undefined ? '' : `（用例 ${fromCase.id}）`} —— 现在生效：${describe()}`);
                 sendJson(res, 200, { ok: true, description: describe() });
                 return;
@@ -273,7 +283,8 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
             hits = 0;
             log('[chaos] 预算用完 —— 注入已自动停止（继续纯转发）');
         }
-        const fault = faultForRequest(chaos, index);
+        const fault = faultForRequest(chaos, sinceApply);
+        sinceApply += 1;
         if (fault !== undefined) hits += 1;
         const faultLabel = fault?.kind ?? 'pass';
 
