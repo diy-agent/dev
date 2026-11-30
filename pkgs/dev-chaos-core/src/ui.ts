@@ -1,11 +1,15 @@
-// ui.ts —— 指挥面板的 HTML（由代理自己在一个端口上服务，`GET /__chaos/ui`）。
+// ui.ts —— 指挥面板的 HTML（由代理自己在 `GET /__chaos/ui` 上服务）。
 //
-// 为什么先做「代理自带的页面」而不是 dev 启动器里的插件页：
-//   · 启动器是 Electron 应用，加一页要走 workbench 的页面贡献 + 构建，改一次看一次要重启；
-//   · 这个面板只需要跟代理的**控制面**说话（apply / off / state 三个端点），
-//     放哪儿都一样 —— 先做成一个页面，等形状定了再搬进启动器也不会白干。
+// 两块内容：
+//   ① **测试用例**（`cases.ts`）：一条用例 = 故障 + 目标页面 + 观察步骤。点「打开并注入」
+//      就 apply + 打开对应页面 —— 人不用先记住"我该敲哪个剧本、然后去哪个页面看"。
+//   ② **手动注入**：临时试一个新剧本（改参数、点一下即生效）。
 //
-// 不引任何前端框架：一个 HTML + 几十行原生 JS，加载即用，没有构建步骤。
+// 为什么先做「代理自带的页面」而不是 dev 启动器里的插件页：启动器是 Electron，加一页要走
+// workbench 的页面贡献 + 构建，改一次看一次要重启；而这个面板只跟 apply/off/state 三个端点说话，
+// 放哪儿都一样 —— 形状定了再搬进启动器（或搬进 diy2 的插件宿主）不会白干。
+//
+// 不引任何前端框架：一个 HTML + 原生 JS，加载即用，没有构建步骤。
 
 export function uiHtml(): string {
     return `<!doctype html>
@@ -16,33 +20,44 @@ export function uiHtml(): string {
 <title>chaos · 指挥面板</title>
 <style>
   :root { color-scheme: dark; }
-  body { margin: 0; font: 14px/1.5 -apple-system, "PingFang SC", system-ui, sans-serif;
+  body { margin: 0; font: 14px/1.55 -apple-system, "PingFang SC", system-ui, sans-serif;
          background: #111; color: #e8e8e8; }
-  header { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid #2a2a2a; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid #2a2a2a;
+           position: sticky; top: 0; background: #111; z-index: 5; flex-wrap: wrap; }
   header h1 { font-size: 15px; margin: 0; font-weight: 600; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #555; }
-  .dot.on { background: #3ecf8e; box-shadow: 0 0 8px #3ecf8e88; }
+  .dot.on { background: #ffb454; box-shadow: 0 0 8px #ffb45488; }
   .muted { color: #8a8a8a; }
-  main { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); gap: 20px; padding: 20px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
-  section { background: #181818; border: 1px solid #262626; border-radius: 10px; padding: 16px; }
-  section h2 { font-size: 13px; margin: 0 0 12px; color: #9a9a9a; font-weight: 600; letter-spacing: .04em; }
-  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  button { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid #333; background: #202020;
-           color: #e8e8e8; cursor: pointer; text-align: left; }
-  button:hover { background: #262626; border-color: #444; }
-  button.active { border-color: #3ecf8e; box-shadow: inset 0 0 0 1px #3ecf8e55; }
-  button small { display: block; color: #8a8a8a; font-size: 11px; margin-top: 2px; }
-  button.danger { border-color: #7a3030; }
-  .row { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
-  input[type=number] { width: 76px; font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid #333;
+  input[type=text], input[type=number] { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid #333;
                        background: #141414; color: #e8e8e8; }
+  main { display: grid; grid-template-columns: minmax(420px, 1.25fr) minmax(320px, 1fr); gap: 18px; padding: 18px 20px 40px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  section { background: #181818; border: 1px solid #262626; border-radius: 10px; padding: 16px; }
+  section h2 { font-size: 13px; margin: 0 0 10px; color: #9a9a9a; font-weight: 600; letter-spacing: .04em; }
+  .case { border: 1px solid #262626; border-radius: 9px; padding: 12px; margin-bottom: 10px; background: #151515; }
+  .case h3 { font-size: 14px; margin: 0 0 4px; }
+  .case .intent { color: #9a9a9a; font-size: 12.5px; margin-bottom: 8px; }
+  .case ol { margin: 6px 0 10px 18px; padding: 0; color: #cfcfcf; font-size: 12.5px; }
+  .case li { margin: 2px 0; }
+  .case .verify { font-size: 12px; color: #7f9f7f; background: #101810; border: 1px solid #1e2a1e;
+                  border-radius: 6px; padding: 6px 8px; margin-bottom: 10px; }
+  .case .foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .tag { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #202020; border: 1px solid #333; color: #aaa; }
+  button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid #333; background: #202020;
+           color: #e8e8e8; cursor: pointer; }
+  button:hover { background: #262626; border-color: #444; }
+  button.go { border-color: #3a6b52; background: #17301f; }
+  button.go:hover { background: #1d3b27; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .grid button { text-align: left; }
+  .grid button small { display: block; color: #8a8a8a; font-size: 11px; margin-top: 2px; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
   .now { font-size: 13px; padding: 10px 12px; border-radius: 8px; background: #141414; border: 1px solid #262626; }
-  .now b { color: #ffd479; font-weight: 600; }
-  ul { list-style: none; margin: 10px 0 0; padding: 0; max-height: 320px; overflow: auto; }
-  li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid #222; font-size: 12px; }
-  code { background: #141414; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  ul.triggers { list-style: none; margin: 8px 0 0; padding: 0; max-height: 260px; overflow: auto; }
+  ul.triggers li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0;
+                   border-bottom: 1px solid #222; font-size: 12px; }
   .hint { margin-top: 10px; font-size: 12px; color: #8a8a8a; line-height: 1.6; }
+  code { background: #141414; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -50,42 +65,56 @@ export function uiHtml(): string {
   <span class="dot" id="dot"></span>
   <h1>chaos 指挥面板</h1>
   <span class="muted" id="addr"></span>
-  <span class="muted" style="margin-left:auto" id="counts"></span>
+  <span class="muted" style="margin-left:auto">lab 地址</span>
+  <input type="text" id="lab" style="width:260px" placeholder="http://127.0.0.1:59703" />
+  <span class="muted" id="counts"></span>
 </header>
 <main>
-  <section>
-    <h2>选一个故障（点一下立刻生效，不用重启）</h2>
-    <div class="grid" id="faults"></div>
-    <div class="row">
-      <label class="muted">只坏前 <input type="number" id="failFirst" min="0" placeholder="∞" /> 个请求</label>
-      <label class="muted">每 <input type="number" id="everyNth" min="1" placeholder="1" /> 个坏一次</label>
-    </div>
-    <div class="hint">
-      改完参数点一次故障按钮即可 apply（参数随请求带上）。<br />
-      建议流程：<b>先把 diy2 走这个代理</b>（<code>./sha.sh chaos point --home &lt;lab 数据根&gt;</code>），
-      再在 diy2 里发一句话 → 回到这里看「最近触发」。
-    </div>
-  </section>
-  <section>
-    <h2>当前生效</h2>
-    <div class="now" id="now">读取中…</div>
-    <h2 style="margin-top:18px">最近触发</h2>
-    <ul id="triggers"><li class="muted">还没有触发</li></ul>
-  </section>
+  <div>
+    <section>
+      <h2>测试用例（点「打开并注入」= 装好故障 + 打开该页面）</h2>
+      <div id="cases" class="muted">读取中…</div>
+    </section>
+    <section style="margin-top:18px">
+      <h2>手动注入（临时试一个）</h2>
+      <div class="grid" id="faults"></div>
+      <div class="row">
+        <label class="muted">只坏前 <input type="number" id="failFirst" min="0" placeholder="∞" style="width:70px" /> 个</label>
+        <label class="muted">每 <input type="number" id="everyNth" min="1" placeholder="1" style="width:60px" /> 个坏一次</label>
+        <button id="off">正常（停注入）</button>
+      </div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>当前生效</h2>
+      <div class="now" id="now">读取中…</div>
+      <h2 style="margin-top:16px">最近触发</h2>
+      <ul class="triggers" id="triggers"><li class="muted">还没有触发</li></ul>
+      <div class="hint">
+        一次注入会自动失效（用例里带次数上限）。<br />
+        更多：<code>./sha.sh chaos cases</code>（终端看清单）、<code>./sha.sh chaos state</code>。
+      </div>
+    </section>
+  </div>
 </main>
 <script>
 const FAULTS = [
-  { label: '正常（停注入）', spec: '', note: '纯转发，什么都不改', danger: true },
-  { label: '请求没送达', spec: 'epipe', note: 'EPIPE / ECONNRESET，测传输重试' },
+  { label: '请求没送达', spec: 'epipe', note: 'EPIPE / ECONNRESET' },
   { label: '限流 429', spec: 'status=429', note: '上游说「你太快了」' },
-  { label: '上游 500', spec: 'status=500', note: '网关/服务端炸了' },
-  { label: '空响应', spec: 'empty', note: '200 但一个字节没有' },
-  { label: '首包静默 20s', spec: 'headers-delay=20s', note: '测首包斩杀线与进度档' },
-  { label: '流中断（5 帧）', spec: 'mid-stream-reset@5', note: '吐 5 块后断连' },
-  { label: '块间慢 800ms', spec: 'slow-chunks=800ms', note: '测流中 idle 判死' },
+  { label: '上游 500', spec: 'status=500', note: '服务端炸了' },
+  { label: '空响应', spec: 'empty', note: '200 但没内容' },
+  { label: '首包静默 20s', spec: 'headers-delay=20s', note: '测首包斩杀线' },
+  { label: '流中断（5 帧）', spec: 'mid-stream-reset@5', note: '吐 5 帧后断连' },
+  { label: '块间慢 800ms', spec: 'slow-chunks=800ms', note: '测流中 idle' },
 ];
 const $ = (id) => document.getElementById(id);
 let active = '';
+
+const LAB_KEY = 'chaos.labBase';
+$('lab').value = localStorage.getItem(LAB_KEY) || 'http://127.0.0.1:59703';
+$('lab').onchange = () => localStorage.setItem(LAB_KEY, $('lab').value.trim());
+const labBase = () => $('lab').value.trim().replace(/\\/$/, '');
 
 function renderFaults() {
   const box = $('faults');
@@ -93,34 +122,67 @@ function renderFaults() {
   for (const f of FAULTS) {
     const b = document.createElement('button');
     b.innerHTML = f.label + '<small>' + f.note + '</small>';
-    if (f.danger) b.classList.add('danger');
     b.dataset.spec = f.spec;
-    b.onclick = () => act(b.dataset.spec);
+    b.onclick = () => act({ faults: f.spec });
     box.appendChild(b);
   }
 }
 
-async function act(spec) {
-  const body = spec === ''
-    ? null
-    : JSON.stringify({
-        faults: spec,
-        ...($('failFirst').value === '' ? {} : { failFirst: Number($('failFirst').value) }),
-        ...($('everyNth').value === '' ? {} : { everyNth: Number($('everyNth').value) }),
-      });
-  const url = spec === '' ? '/__chaos/off' : '/__chaos/apply';
-  const res = await fetch(url, body === null ? { method: 'POST' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+async function act(input) {
+  const res = await fetch('/__chaos/apply', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
+  });
   const data = await res.json();
-  if (!res.ok) { alert('失败：' + JSON.stringify(data)); return; }
-  active = spec;
-  paint(data);
+  if (!res.ok) { alert('失败：' + JSON.stringify(data)); return null; }
+  active = input.faults ?? '';
   void refresh();
+  return data;
+}
+
+async function openCase(id, target) {
+  const data = await act({ caseId: id });
+  if (data === null) return;
+  window.open(labBase() + (target || '/'), '_blank');
+}
+
+async function off() {
+  await fetch('/__chaos/off', { method: 'POST' });
+  active = '';
+  void refresh();
+}
+
+function renderCases(cases) {
+  const box = $('cases');
+  box.className = '';
+  box.innerHTML = '';
+  for (const c of cases) {
+    const card = document.createElement('div');
+    card.className = 'case';
+    const steps = (c.steps || []).map((s) => '<li>' + s + '</li>').join('');
+    const budget = [
+      c.injection.failFirst ? '只坏前 ' + c.injection.failFirst + ' 个' : '',
+      c.injection.everyNth && c.injection.everyNth > 1 ? '每 ' + c.injection.everyNth + ' 个坏一次' : '',
+    ].filter(Boolean).join(' · ');
+    card.innerHTML =
+      '<h3>' + c.title + '</h3>' +
+      '<div class="intent">' + c.intent + '</div>' +
+      '<ol>' + steps + '</ol>' +
+      (c.verify ? '<div class="verify">验数据：' + c.verify + '</div>' : '') +
+      '<div class="foot">' +
+        '<button class="go">打开并注入</button>' +
+        '<span class="tag">' + (c.injection.faults || '不注入') + '</span>' +
+        (budget ? '<span class="tag">' + budget + '</span>' : '') +
+        (c.target ? '<span class="tag">' + c.target + '</span>' : '') +
+      '</div>';
+    card.querySelector('button.go').onclick = () => void openCase(c.id, c.target);
+    box.appendChild(card);
+  }
 }
 
 function paint(state) {
   $('dot').classList.toggle('on', state.description && state.description !== '不注入（纯代理）');
   $('now').textContent = state.description || '—';
-  $('counts').textContent = '模型请求 ' + state.requests + ' · 录制 ' + state.cases;
+  $('counts').textContent = '请求 ' + state.requests + ' · 录制 ' + state.cases;
   const ul = $('triggers');
   ul.innerHTML = '';
   if (!state.triggers || state.triggers.length === 0) {
@@ -128,21 +190,16 @@ function paint(state) {
   } else {
     for (const t of state.triggers) {
       const li = document.createElement('li');
-      const at = new Date(t.at).toLocaleTimeString();
-      li.innerHTML = '<span><b>' + t.fault + '</b> ' + (t.model || '') + '</span><span class="muted">' + at + '</span>';
+      li.innerHTML = '<span><b>' + t.fault + '</b> ' + (t.model || '') + '</span><span class="muted">' +
+        new Date(t.at).toLocaleTimeString() + '</span>';
       ul.appendChild(li);
     }
-  }
-  for (const b of document.querySelectorAll('#faults button')) {
-    b.classList.toggle('active', b.dataset.spec === active);
   }
 }
 
 async function refresh() {
   try {
-    const res = await fetch('/__chaos/state');
-    const state = await res.json();
-    if (active === '') active = (state.chaos && state.chaos.faults && state.chaos.faults.length > 0) ? '' : '';
+    const state = await (await fetch('/__chaos/state')).json();
     paint(state);
   } catch (e) {
     $('dot').classList.remove('on');
@@ -151,7 +208,9 @@ async function refresh() {
 }
 
 $('addr').textContent = location.origin;
+$('off').onclick = () => void off();
 renderFaults();
+fetch('/__chaos/cases').then((r) => r.json()).then((d) => renderCases(d.cases || [])).catch((e) => { $('cases').textContent = '读不到用例：' + e; });
 void refresh();
 setInterval(refresh, 1500);
 </script>

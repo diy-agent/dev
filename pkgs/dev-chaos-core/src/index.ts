@@ -23,3 +23,4 @@ export {
 } from './spec';
 export { startControlClient, type ControlState } from './control';
 export { uiHtml } from './ui';
+export { TEST_CASES, findCase, type CaseInjection, type TestCase } from './cases';

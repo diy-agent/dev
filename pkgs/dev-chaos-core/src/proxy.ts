@@ -15,6 +15,7 @@ import type { AddressInfo, Socket } from 'node:net';
 
 import { classify, writeCase, type CaseKind, type CaseResponse, type ChaosCase } from './case';
 import { describeFaults, faultForRequest, parseFaults, type ChaosOptions } from './spec';
+import { findCase, TEST_CASES } from './cases';
 import { uiHtml } from './ui';
 
 export interface ProxyOptions {
@@ -150,6 +151,10 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                 });
                 return;
             }
+            if (path === '/__chaos/cases') {
+                sendJson(res, 200, { cases: TEST_CASES });
+                return;
+            }
             if (path === '/__chaos/off') {
                 chaos = {};
                 log('[chaos] 收到 off —— 注入已停，继续纯转发');
@@ -162,8 +167,27 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                     faults?: string | readonly string[];
                     failFirst?: number;
                     everyNth?: number;
+                    caseId?: string;
                 };
-                const list = typeof input.faults === 'string' ? input.faults : (input.faults ?? []).join(',');
+                // 直接给用例 id：剧本与预算以 `cases.ts` 为准（面板不重复一份规则）
+                const fromCase = input.caseId === undefined ? undefined : findCase(input.caseId);
+                if (input.caseId !== undefined && fromCase === undefined) {
+                    sendJson(res, 400, { ok: false, error: `没有这条用例：${input.caseId}` });
+                    return;
+                }
+                // 归一成同一种形状：用例那边是 `injection`，手填那边是 `faults`/`failFirst`/`everyNth`
+                const effective: { faults: string; failFirst?: number; everyNth?: number } =
+                    fromCase === undefined
+                        ? {
+                              faults:
+                                  typeof input.faults === 'string'
+                                      ? input.faults
+                                      : (input.faults ?? []).join(','),
+                              ...(typeof input.failFirst === 'number' ? { failFirst: input.failFirst } : {}),
+                              ...(typeof input.everyNth === 'number' ? { everyNth: input.everyNth } : {}),
+                          }
+                        : fromCase.injection;
+                const list = effective.faults;
                 const faults = parseFaults(list);
                 if (list.trim() !== '' && faults.length === 0) {
                     sendJson(res, 400, { ok: false, error: `认不出来的剧本：${list}` });
@@ -171,10 +195,14 @@ export function startChaosProxy(options: ProxyOptions): Promise<RunningProxy> {
                 }
                 chaos = {
                     faults,
-                    ...(typeof input.failFirst === 'number' ? { failFirst: input.failFirst } : {}),
-                    ...(typeof input.everyNth === 'number' ? { everyNth: input.everyNth } : {}),
+                    ...(typeof effective.failFirst === 'number' && effective.failFirst > 0
+                        ? { failFirst: effective.failFirst }
+                        : {}),
+                    ...(typeof effective.everyNth === 'number' && effective.everyNth > 1
+                        ? { everyNth: effective.everyNth }
+                        : {}),
                 };
-                log(`[chaos] 收到 apply —— 现在生效：${describe()}`);
+                log(`[chaos] 收到 apply${fromCase === undefined ? '' : `（用例 ${fromCase.id}）`} —— 现在生效：${describe()}`);
                 sendJson(res, 200, { ok: true, description: describe() });
                 return;
             }

@@ -11,7 +11,7 @@
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { listCases, readCase, startControlClient, type ChaosCase } from '@diy-agent/dev-chaos-core';
+import { listCases, readCase, startControlClient, TEST_CASES, type ChaosCase } from '@diy-agent/dev-chaos-core';
 import { runDemo } from './demo';
 import { runPoint } from './point';
 import { startChaosProxy } from '@diy-agent/dev-chaos-core';
@@ -38,6 +38,7 @@ const USAGE = `用法：./sha.sh chaos <命令> [选项]
   ls [--cases <dir>]
       列出录到的 case（按分类分组）
 
+  cases                          打印测试用例清单（每条：故障 + 目标 + 观察步骤）
   ui      [--port <n>]           打印（并尝试打开）指挥面板地址
 
   apply   <剧本> [--port <n>]    运行时换剧本（不重启代理）—— dev UI 走的就是这条控制面
@@ -91,6 +92,20 @@ async function main(argv: readonly string[]): Promise<number> {
     const [command, ...rest] = argv;
     if (command === undefined || ['-h', '--help', 'help'].includes(command)) {
         process.stdout.write(USAGE);
+        return 0;
+    }
+
+    if (command === 'cases') {
+        for (const item of TEST_CASES) {
+            process.stdout.write(`\n${item.id}  ${item.title}\n  ${item.intent}\n`);
+            process.stdout.write(`  注入：${item.injection.faults || '不注入'}`);
+            if (item.injection.failFirst !== undefined) process.stdout.write(`｜只坏前 ${item.injection.failFirst} 个`);
+            if (item.injection.everyNth !== undefined) process.stdout.write(`｜每 ${item.injection.everyNth} 个坏一次`);
+            process.stdout.write('\n');
+            for (const step of item.steps) process.stdout.write(`  · ${step}\n`);
+            if (item.verify !== undefined) process.stdout.write(`  验数据：${item.verify}\n`);
+        }
+        process.stdout.write('\n面板上点「打开并注入」即可：./sha.sh chaos ui\n');
         return 0;
     }
 
