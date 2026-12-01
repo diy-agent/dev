@@ -272,6 +272,47 @@ export const METRICS_METHODS = {
     open: "metricsOpen",
 } as const;
 
+// ── 本机调用链库（Jaeger v2，dev 管理生命周期） ──────────────
+
+/** dev 管理的 Jaeger v2 实例状态（UI / CLI / agent 共用同一形状） */
+export interface TracesStatus {
+    readonly running: boolean;
+    readonly pid: number | null;
+    readonly version: string | null;
+    /** 人看的 UI（搜索页） */
+    readonly uiUrl: string;
+    /** Jaeger 的查询 API 根（`/api`） */
+    readonly apiUrl: string;
+    /** 给 diy2 用的 OTLP 接收端（grpc / http） */
+    readonly otlpGrpcUrl: string;
+    readonly otlpHttpUrl: string;
+    readonly dataDir: string;
+    readonly configFile: string;
+    readonly logFile: string;
+    readonly error: string | null;
+    /** 自愈状态（与 MetricsStatus.supervise 同语义） */
+    readonly supervise: {
+        readonly intent: "running" | "stopped";
+        readonly restarts: number;
+        readonly lastExit: { at: number; reason: string } | null;
+        readonly maxAutoRestarts: number;
+    };
+    /** 给 agent 的固定入口 */
+    readonly agent: {
+        readonly uiUrl: string;
+        readonly otlpHttpUrl: string;
+        readonly curlExample: string;
+    };
+}
+
+/** 调用链库页的主进程方法名 */
+export const TRACES_METHODS = {
+    status: "tracesStatus",
+    start: "tracesStart",
+    stop: "tracesStop",
+    open: "tracesOpen",
+} as const;
+
 /** 从运行实例上抓一个目标（`port` 必须已知，否则无从抓取） */
 export interface MetricsTargetInput {
     readonly port: number;

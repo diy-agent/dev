@@ -16,10 +16,30 @@ import type { InstanceRecordLite } from "./instances.js";
 /** 跑命令时可继承、但**会误导子进程**的变量：全部剔除（数据根 / 变体 / launch 由这一层决定） */
 const STRIPPED_ENV = ["DIY_HOME", "DIY_ENV", "DIY_VARIANT", "DIY_LAUNCH", "DIY_CLI"] as const;
 
-/** 子进程环境：剔除继承的数据根类变量，再叠这条 launch 的（`DIY_INSTANCE_REGISTRY` 保留 = 测试隔离） */
-export function launchEnv(launch: LaunchSpec, base: NodeJS.ProcessEnv = process.env, home?: string): NodeJS.ProcessEnv {
+/** OTel 相关变量：**继承来的要清掉**（外层 shell 里的一次实验不该污染 dev 拉起的实例） */
+const OTEL_ENV = [
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_SERVICE_NAME",
+    "OTEL_RESOURCE_ATTRIBUTES",
+    "OTEL_TRACES_SAMPLER_ARG",
+] as const;
+
+/**
+ * 子进程环境：剔除继承的数据根类变量，再叠这条 launch 的（`DIY_INSTANCE_REGISTRY` 保留 = 测试隔离）。
+ *
+ * `otel`：Jaeger 跑着时传它的 OTLP HTTP 地址 —— 实例的 span 就推到本机调用链库里。
+ * **没给就不设**（进程里不出现这三个键，行为与没装 Jaeger 时完全一致）。
+ */
+export function launchEnv(
+    launch: LaunchSpec,
+    base: NodeJS.ProcessEnv = process.env,
+    home?: string,
+    otel?: { readonly endpoint: string; readonly serviceName?: string },
+): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...base };
     for (const key of STRIPPED_ENV) delete env[key];
+    for (const key of OTEL_ENV) delete env[key];
     env["DIY_ENV"] = "development";
     env["DIY_NO_FOCUS"] = "1";
     // app.yaml 的 `home` 是**声明**，不是注释：声明的数据根必须真的生效，
@@ -27,7 +47,34 @@ export function launchEnv(launch: LaunchSpec, base: NodeJS.ProcessEnv = process.
     if (home !== undefined && home !== "") env["DIY_HOME"] = home;
     // 注册表靠它把运行时对回 app.yaml 的那一条（匹配键之一）
     env["DIY_LAUNCH"] = launch.id;
+    if (otel !== undefined) {
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = otel.endpoint;
+        // 服务名带 launch + 实例名：Jaeger 里按服务筛就能分清是哪一个 worktree / 哪条入口
+        env["OTEL_SERVICE_NAME"] = otel.serviceName ?? `diy2-${launch.id}`;
+    }
     return { ...env, ...launch.env };
+}
+
+/**
+ * 「Jaeger 跑着时的 OTLP 端点」提供者：由装配层（apps/dev/main.ts）在启动时装进来。
+ *
+ * 为什么要一个模块级可设项：`DevRunner.start()` 是**同步**的（spawn 就在里面），
+ * 不能 await TracesManager；而 DevRunner 自己又不该知道 dev 的 build/ 目录在哪。
+ * 不装（单测 / CLI 场景）⇒ 不注入任何 OTEL_*，行为与没有 Jaeger 时一致。
+ */
+let otelEndpointProvider: (() => string | null) | undefined;
+
+export function setOtelEndpointProvider(provider: (() => string | null) | undefined): void {
+    otelEndpointProvider = provider;
+}
+
+/** 当前该注入的 OTLP 端点（没有 = null） */
+function otelEndpoint(): string | null {
+    try {
+        return otelEndpointProvider?.() ?? null;
+    } catch {
+        return null;
+    }
 }
 
 /** 去掉 ANSI 转义（sha.sh 的彩色输出进 UI 会变成乱码方块） */
@@ -141,7 +188,15 @@ export class DevRunner {
         // 一条启动命令 = 一段 shell（app.yaml 里写的就是人怎么手工跑它）
         const child = this.spawnFn(input.launch.command, {
             cwd: input.appDir,
-            env: launchEnv(input.launch, process.env, input.home),
+            env: launchEnv(
+                input.launch,
+                process.env,
+                input.home,
+                (() => {
+                    const endpoint = otelEndpoint();
+                    return endpoint === null ? undefined : { endpoint };
+                })(),
+            ),
             shell: true,
             detached: true,
             stdio: ["ignore", "pipe", "pipe"],

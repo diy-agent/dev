@@ -6,6 +6,7 @@
 import { app } from "electron";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TracesManager, readOtlpEndpointSync, repoRootOf, setOtelEndpointProvider } from "@diy-agent/dev-core";
 import { acquireSingleInstance, cdpSwitchValue, configureUserData, createWorkbench, updateSelfRecord } from "@diy-agent/workbench";
 import { ensureIdentity } from "@diy-agent/remote/node";
 import { startPingServer } from "@diy-agent/remote/node";
@@ -67,6 +68,31 @@ app.whenReady().then(() => {
         console.log(port === null ? "[dev] CDP 未启用" : `[dev] CDP ws://127.0.0.1:${String(port)}/devtools/browser (实际端口见 DevToolsActivePort)`);
     })();
 });
+
+// ── 本机调用链库（Jaeger v2）────────────────────────────────────────────
+// 两件事，都在这里做（不在 page.ts）：① 自动拉起；② 把 OTLP 端点交给 launchEnv。
+//
+// 为什么注入点在 main 而不是页面插件：`DevRunner.start()` 是同步 spawn，它需要「现在
+// Jaeger 跑着没有」的**同步**答案；桌面启动器是唯一能保证「dev 起来 = 采集起来」的地方。
+// 没起 Jaeger 时 `readOtlpEndpointSync` 返回 null ⇒ 不注入任何 OTEL_*（与从前一致）。
+const tracesRoot = join(repoRootOf(here), "build", "traces");
+setOtelEndpointProvider(() => readOtlpEndpointSync(tracesRoot));
+
+if (process.env["DIY_DEV_TRACES"] !== "0") {
+    // 延后 1.5s：先让窗口起来；68MB 二进制的首次下载在后台跑，失败只记日志
+    setTimeout(() => {
+        const manager = new TracesManager({ rootDir: tracesRoot, log: (line) => console.log(line) });
+        void manager
+            .start()
+            .then((status) => console.log(`[traces] 已自动启动：${status.uiUrl}（OTLP ${status.otlpHttpUrl}）`))
+            .catch((error: unknown) => {
+                console.warn(
+                    "[traces] 自动启动失败（./sha.sh traces start 可手动重试）：",
+                    error instanceof Error ? error.message : String(error),
+                );
+            });
+    }, 1500).unref?.();
+}
 
 createWorkbench({
     title: ASSEMBLY.title,

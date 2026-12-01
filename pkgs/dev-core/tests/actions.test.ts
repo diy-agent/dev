@@ -135,3 +135,35 @@ describe("DevRunner.watchLog：启动日志接进命令输出面板（##518）",
         rmSync(dir, { recursive: true, force: true });
     });
 });
+
+describe("launchEnv × OTel（调用链注入）", () => {
+    it("不给 otel ⇒ 进程里不出现任何 OTEL_*（继承来的也要清掉）", () => {
+        const env = launchEnv(launch(), {
+            PATH: "/bin",
+            OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:9999",
+            OTEL_SERVICE_NAME: "someone-else",
+        });
+        expect(env["OTEL_EXPORTER_OTLP_ENDPOINT"]).toBeUndefined();
+        expect(env["OTEL_SERVICE_NAME"]).toBeUndefined();
+    });
+
+    it("给了 otel ⇒ 注入 endpoint + `<app>-<launch>` 服务名（Jaeger 里好筛）", () => {
+        const env = launchEnv(launch(), { PATH: "/bin" }, "/tmp/home", {
+            endpoint: "http://127.0.0.1:4318",
+            serviceName: "diy2-lab-smoke",
+        });
+        expect(env["OTEL_EXPORTER_OTLP_ENDPOINT"]).toBe("http://127.0.0.1:4318");
+        expect(env["OTEL_SERVICE_NAME"]).toBe("diy2-lab-smoke");
+    });
+
+    it("app.yaml 自己的 env 优先于注入（显式声明就是最终值）", () => {
+        const env = launchEnv(
+            launch({ env: { OTEL_SERVICE_NAME: "explicit" } }),
+            { PATH: "/bin" },
+            undefined,
+            { endpoint: "http://127.0.0.1:4318", serviceName: "auto" },
+        );
+        expect(env["OTEL_SERVICE_NAME"]).toBe("explicit");
+        expect(env["OTEL_EXPORTER_OTLP_ENDPOINT"]).toBe("http://127.0.0.1:4318");
+    });
+});

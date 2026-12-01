@@ -128,6 +128,11 @@ metrics() {
   run npx tsx "$SCRIPT_DIR/scripts/metrics.mts" "$@"
 }
 
+#: 本机调用链库 Jaeger v2（dev 启动自动拉起；CLI：status / start / stop / open / url / otlp）
+traces() {
+  run npx tsx "$SCRIPT_DIR/scripts/traces.mts" "$@"
+}
+
 # ── 全局 bin（##518 同主仓口径：npm link 到全局 PATH）────────────────────────
 # 本仓只有 apps/dev 声明了 bin（`dev`）。link 后任意目录都能 `dev` 起启动器；
 # 启动器起来会自己拉起 VictoriaMetrics，所以不需要额外记 metrics 的启动命令。
