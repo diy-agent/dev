@@ -26,10 +26,7 @@
         "@diy-agent/dev-core": "*",
         "@diy-agent/dev-fs": "file:../dev-fs",
         "@diy-agent/dev-ref": "file:../dev-ref",
-        "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
-        "@diy-agent/ui": "file:../../../diy/pkgs.ts/ui/core",
-        "@diy-agent/workbench": "file:../../../diy/pkgs.ts/ui/workbench",
-        "@diy-agent/workbench-ui": "file:../../../diy/pkgs.ts/ui/workbench-ui"
+        "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc"
     },
     "devDependencies": {
         "@types/node": "^26.1.1",

@@ -13,5 +13,5 @@
     "jsx": "react-jsx",
     "jsxImportSource": "react"
   },
-  "include": ["index.ts", "title.ts", "main.ts", "preload.ts", "css.d.ts"]
+  "include": ["index.ts", "title.ts", "main.ts", "server.ts", "preload.ts", "css.d.ts"]
 }

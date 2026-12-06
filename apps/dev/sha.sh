@@ -106,14 +106,16 @@ _has_app_build() {
 }
 
 # 依赖包先编 lib：主进程按包名 import、renderer 打包读 exports，都指向 lib/*.js
-# 顺序 = 依赖顺序：dev-page → dev-core；主仓的 workbench / ui-workbench 由主仓自己编。
+# 顺序 = 依赖顺序：dev-page → dev-core；dev-server 是 web 形态的服务端骨架（##531）
+#
+# 已去：主仓的 workbench / workbench-ui —— dev-page 不再依赖 electron 包（repoRootOf 已搬进 dev-core），
+# workbench-ui 那套手写 DOM 布局早已不用（它与 diy2 的 AreaHost 是两套真源）。
 _build_deps() {
   ( cd "$SCRIPT_DIR/../../pkgs/dev-ref" && ./sha.sh build )
   ( cd "$SCRIPT_DIR/../../pkgs/dev-core" && ./sha.sh build )
   ( cd "$SCRIPT_DIR/../../pkgs/dev-fs" && ./sha.sh build )
+  ( cd "$SCRIPT_DIR/../../pkgs/dev-server" && ./sha.sh build )
   ( cd "$SCRIPT_DIR/../../pkgs/dev-page" && ./sha.sh build )
-  ( cd "$(_main_repo)/pkgs.ts/ui/workbench" && ./sha.sh build )
-  ( cd "$(_main_repo)/pkgs.ts/ui/workbench-ui" && ./sha.sh build )
 }
 
 #: 构建全部产物（tsc + 依赖包 lib + main/preload/renderer）
@@ -151,6 +153,13 @@ _build_renderer() {
   run npx esbuild renderer.ts --bundle --platform=browser --format=iife --target=es2022 \
     --jsx=automatic --define:process.env.NODE_ENV='"production"' --minify --outfile="$d/index.js"
   run cp index.html "$d/index.html"
+}
+
+# web 形态的服务端（##531）：纯 node，不 import electron
+_build_server() {
+  local d; d="$(_build_dir)"
+  run npx esbuild server.ts --bundle --platform=node --format=esm --target=node22 \
+    --external:electron "--external:@diy-agent/*" --outfile="$d/server/index.mjs"
 }
 
 # electron 的其余参数（`--` 之后原样透传）
@@ -199,6 +208,20 @@ run.staging() {
   local home name build
   sha.parse "$@" || return $?
   DIY_DEV_HOME="$home" DIY_DEV_NAME="$name" _run_variant staging production "${build:-0}"
+}
+
+#: 起 web 形态（##531）：单端口同时发页面与 /rpc，浏览器直接打开，不启 electron
+#: 用法: ./sha.sh web [--port <端口>] [--home <数据根>]
+sha.def "web" --opt "--port:string::端口（缺省 0 = 内核分配）" --opt "--home:string::数据根（缺省 build/web/home）" --desc "起 web 形态（浏览器）"
+web() {
+  local port home
+  sha.parse "$@" || return $?
+  # web 只需要界面产物（main/preload 是 electron 的，用不上）
+  if [ ! -f "$(_build_dir)/renderer/index.html" ]; then build; fi
+  _build_server
+  local d; d="$(_build_dir)"
+  echo "${info}web：产物 ${d}（数据根 ${home:-$(_repo_root)/build/web/home}）${reset}"
+  run env ${home:+DIY_HOME="$home"} ${port:+DIY_PORT="$port"} node "$d/server/index.mjs"
 }
 
 #: 弃用：等价于 `run lab`

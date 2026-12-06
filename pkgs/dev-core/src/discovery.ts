@@ -7,7 +7,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { load as parseYaml } from "js-yaml";
 import type { AppSpec, EntrySpec, LaunchSpec, WorktreeInfo } from "./shared.js";
 
@@ -163,4 +163,21 @@ export function discoverAppsIn(
         }
     }
     return { apps, problems };
+}
+
+/**
+ * 仓库根：从 `start` 往上找到带 `.git` 的那一层（worktree / 主仓都能命中）。
+ *
+ * ##531 从 `@diy-agent/workbench`（Electron 外壳包）搬来：那个包的入口 import electron，
+ * 纯 node 进程（web server）一 import 就炸。这函数只依赖 node:fs / node:path，本来就该在业务层。
+ */
+export function repoRootOf(start: string = process.cwd()): string {
+    let dir = resolve(start);
+    for (let i = 0; i < 12; i++) {
+        if (existsSync(join(dir, ".git"))) return dir;
+        const parent = dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+    }
+    return resolve(start);
 }

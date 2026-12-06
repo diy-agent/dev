@@ -79,6 +79,11 @@ case "${1:-}" in
     shift || true
     run_app "${1:-lab}" "${@:2}"
     ;;
+  web)
+    shift
+    cd "$APP_DIR"
+    exec "$APP_DIR/sha.sh" web "$@"
+    ;;
   list|ls)
     echo "可用变体（app.yaml 的 launch id，共用一份 build/app 产物）："
     _yaml list | sed 's/^/  /'

@@ -9,7 +9,8 @@
 
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { repoRootOf, type PageContribution } from "@diy-agent/workbench";
+import { repoRootOf } from "@diy-agent/dev-core";
+import type { PageContribution } from "./types.js";
 import { refMethods } from "./ref-page.js";
 import { trafficCall } from "./traffic-page.js";
 import {

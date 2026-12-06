@@ -15,9 +15,9 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ChannelClientBinding, ChannelServerBinding, createMemTransportPair } from "@diy-agent/rpc";
 import { bindRefHandlers, readRuntimeConfig, refService, type RefEntry } from "@diy-agent/dev-ref";
-import { openPath } from "@diy-agent/dev-core";
+import { repoRootOf, openPath } from "@diy-agent/dev-core";
+import type { PageContribution } from "./types.js";
 import { REF_METHODS, type RefOverview, type RefRepo, type RefSyncState, type RefSyncSummary } from "@diy-agent/dev-core/shared";
-import { repoRootOf, type PageContribution } from "@diy-agent/workbench";
 
 /** 进度行上限（长同步不会把内存撑爆） */
 const MAX_LINES = 400;

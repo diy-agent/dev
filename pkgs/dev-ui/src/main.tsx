@@ -21,8 +21,21 @@ interface WorkbenchBridge extends PageBridge {
     listPages(): Promise<PageInfo[]>;
 }
 
-const bridge = (window as unknown as { workbench?: WorkbenchBridge }).workbench;
-if (bridge === undefined) throw new Error("preload 桥没注入 window.workbench");
+const injected = (window as unknown as { workbench?: WorkbenchBridge }).workbench;
+
+/** 桥的两种来源：Electron 走 preload 注入，浏览器自己连 `/rpc`（`dev web`，##531） */
+async function bridgeOf(): Promise<WorkbenchBridge> {
+    if (injected !== undefined) return injected;
+    const { createWebBridge } = await import("./web-bridge.js");
+    const web = await createWebBridge();
+    // dev-fs（`fs.ts`）从 `window.transport` 取传输：web 版接到同一条 ws 上，
+    // 文件能力的两形态共用一份代码（与 Electron 版同一个入口）
+    (window as unknown as { transport?: unknown }).transport = web.transport;
+    return web.bridge as WorkbenchBridge;
+}
+
+async function boot(): Promise<void> {
+const bridge = await bridgeOf();
 /** 领域式客户端：方法名与入参形状全收在 `client.ts`，组件只谈业务语义 */
 const client = createDevClient(bridge as PageBridge, "dev");
 
@@ -155,4 +168,7 @@ function render(): void {
     root.render(<Shell bridge={bridge as WorkbenchBridge} />);
 }
 render();
+}
+
+void boot();
 

@@ -1,0 +1,37 @@
+{
+    "name": "@diy-agent/dev-server",
+    "version": "0.1.0",
+    "private": true,
+    "description": "dev 的 web 形态服务端（##531）：单端口发页面 + /rpc（页面方法表 / 文件能力），不依赖 electron",
+    "files": [
+        "src/"
+    ],
+    "type": "module",
+    "main": "./dist/index.js",
+    "types": "./src/index.ts",
+    "exports": {
+        ".": {
+            "types": "./src/index.ts",
+            "default": "./dist/index.js"
+        },
+        "./api": {
+            "types": "./src/api.ts",
+            "default": "./dist/api.js"
+        }
+    },
+    "scripts": {
+        "build": "tsc -p tsconfig.build.json"
+    },
+    "dependencies": {
+        "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
+        "ws": "^8.21.0",
+        "zod": "file:../../../diy/node_modules/zod"
+    },
+    "devDependencies": {
+        "@types/node": "^26.1.1",
+        "@types/ws": "^8.18.1",
+        "oxfmt": "^0.57.0",
+        "oxlint": "^1.72.0",
+        "typescript": "^7.0.2"
+    }
+}

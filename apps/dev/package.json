@@ -15,6 +15,7 @@
         "@diy-agent/dev-core": "file:../../pkgs/dev-core",
         "@diy-agent/dev-fs": "file:../../pkgs/dev-fs",
         "@diy-agent/dev-page": "file:../../pkgs/dev-page",
+        "@diy-agent/dev-server": "file:../../pkgs/dev-server",
         "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
         "@diy-agent/workbench": "file:../../../diy/pkgs.ts/ui/workbench",
         "@material/material-color-utilities": "^0.4.0",
