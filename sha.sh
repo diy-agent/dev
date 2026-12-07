@@ -97,8 +97,21 @@ fix() {
 }
 
 #: 跑全部单测
+#:
+#: **逐 workspace 跑**（与 `check` 同形状），不在根上跑一次：vitest 只读 **cwd 的** 配置，
+#: 在根上跑会顶掉各包自己的 vitest.config.ts —— dev-ui 的 `environment: 'happy-dom'` 就没了，
+#: 症状是 `@testing-library/user-event` 报 `Cannot read properties of undefined
+#: (reading 'Symbol(Node prepared with document state workarounds)')`（document 不存在）。
+#: 也没在根上放 vitest.config.ts：同样会顶掉子包配置，而且它还会顺手扫进
+#: `build/lab/home/ref/` 那份 ref 镜像（第三方仓库自带 test，一轮 13 分钟）。
 test() {
-  run npx vitest run "$@"
+  local d
+  while read -r d; do
+    if [ -f "$d/vitest.config.ts" ]; then
+      echo "${info}▸ $d${reset}"
+      ( cd "$d" && npx vitest run "$@" ) || return 1
+    fi
+  done < <(_workspaces)
 }
 
 # dev-core / dev-page 先编 lib（apps/dev 的装配器按包名解析它们）
