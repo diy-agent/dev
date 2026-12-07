@@ -156,6 +156,53 @@ describe("launchEnv × OTel（调用链注入）", () => {
         expect(env["OTEL_SERVICE_NAME"]).toBe("diy2-lab-smoke");
     });
 
+    it("继承的是**本机**端点 ⇒ 照旧清掉（那是 shell 里的一次实验，dev 自己管本机采集端）", () => {
+        const env = launchEnv(
+            launch(),
+            {
+                PATH: "/bin",
+                OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
+                OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Basic xxx",
+            },
+            undefined,
+            { endpoint: "http://127.0.0.1:4319" },
+        );
+        // 换成 dev 自己那个，而不是继承来的那个端口
+        expect(env["OTEL_EXPORTER_OTLP_ENDPOINT"]).toBe("http://127.0.0.1:4319");
+        // 凭证跟着端点一起消失：只清端点、留 Authorization = 把云端凭证发给本机 Jaeger
+        expect(env["OTEL_EXPORTER_OTLP_HEADERS"]).toBeUndefined();
+    });
+
+    it("继承的是**外部**后端（Langfuse / Logfire）⇒ 保留端点与认证头，不拿 Jaeger 覆盖", () => {
+        const env = launchEnv(
+            launch(),
+            {
+                PATH: "/bin",
+                OTEL_EXPORTER_OTLP_ENDPOINT: "https://jp.cloud.langfuse.com/api/public/otel",
+                OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Basic abc",
+                OTEL_SERVICE_NAME: "my-diy2",
+            },
+            "/tmp/home",
+            { endpoint: "http://127.0.0.1:4318" },
+        );
+        expect(env["OTEL_EXPORTER_OTLP_ENDPOINT"]).toBe("https://jp.cloud.langfuse.com/api/public/otel");
+        expect(env["OTEL_EXPORTER_OTLP_HEADERS"]).toBe("Authorization=Basic abc");
+        expect(env["OTEL_SERVICE_NAME"]).toBe("my-diy2");
+        // Jaeger 那边一个键都不该出现（否则两条出口各说各话）
+        expect(JSON.stringify(env)).not.toContain("4318");
+    });
+
+    it("外部后端但没给服务名 ⇒ 补一个 `<app>-<launch>`，云后台能按服务筛", () => {
+        const env = launchEnv(
+            launch(),
+            { PATH: "/bin", OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://cloud.langfuse.com/api/public/otel/v1/traces" },
+            undefined,
+            { endpoint: "http://127.0.0.1:4318" },
+        );
+        expect(env["OTEL_SERVICE_NAME"]).toBe("diy2-lab");
+        expect(env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"]).toBe("https://cloud.langfuse.com/api/public/otel/v1/traces");
+    });
+
     it("app.yaml 自己的 env 优先于注入（显式声明就是最终值）", () => {
         const env = launchEnv(
             launch({ env: { OTEL_SERVICE_NAME: "explicit" } }),

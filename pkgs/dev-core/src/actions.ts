@@ -16,20 +16,68 @@ import type { InstanceRecordLite } from "./instances.js";
 /** 跑命令时可继承、但**会误导子进程**的变量：全部剔除（数据根 / 变体 / launch 由这一层决定） */
 const STRIPPED_ENV = ["DIY_HOME", "DIY_ENV", "DIY_VARIANT", "DIY_LAUNCH", "DIY_CLI"] as const;
 
-/** OTel 相关变量：**继承来的要清掉**（外层 shell 里的一次实验不该污染 dev 拉起的实例） */
+/** OTel 相关变量：注入 Jaeger 地址时要先清掉这些，否则两条出口各说各话 */
 const OTEL_ENV = [
     "OTEL_EXPORTER_OTLP_ENDPOINT",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
     "OTEL_SERVICE_NAME",
     "OTEL_RESOURCE_ATTRIBUTES",
     "OTEL_TRACES_SAMPLER_ARG",
 ] as const;
 
 /**
+ * 「用户显式指定了外部后端」的判据：给了**非本机**的 OTLP 端点。
+ *
+ * 为什么按「是不是 loopback」分，而不是「继承没继承」：两件事都要顾。
+ *
+ *   · **本机地址**（`127.0.0.1` / `localhost` / `::1`）照旧清掉 —— 那是外层 shell 里
+ *     试本机 collector 的一次实验，而 dev 自己就管着本机采集端（Jaeger），
+ *     继承进来只会造成「两条出口各说各话」；
+ *   · **非本机地址**（Langfuse / Logfire / 自建远端）一律保留 —— 那是数据要**离开本机**，
+ *     人对 span 去向的明确表达。被本机 Jaeger 静默盖掉的结果是：一切看起来都正常，
+ *     就是云后台上永远没数据（实测：`LANGFUSE_*` 全在 bashrc 里，dev 起的实例一条也不推）。
+ *
+ * 认证头（`…_HEADERS`）不参与判断，只跟着端点走：
+ *   · 保留外部后端时**连头一起搬**（云后端没头就是 401）；
+ *   · 注入本机 Jaeger 时**连头一起清** —— 只清端点、留下 `Authorization`，
+ *     等于把云端凭证发给本机 Jaeger，那是最难被发现的一种泄露。
+ */
+const USER_OTEL_ENV = ["OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] as const;
+const USER_OTEL_HEADER_ENV = ["OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS"] as const;
+
+/** 这个端点是不是指向本机（127.0.0.1 / localhost / ::1 / 0.0.0.0） */
+function isLoopbackEndpoint(raw: string): boolean {
+    try {
+        const host = new URL(raw).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+        return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "0.0.0.0";
+    } catch {
+        // 解不成 URL 就不猜：当成外部后端（宁可让人的配置生效，也不要静默丢掉）
+        return false;
+    }
+}
+
+/** 用户显式给的**外部** OTLP 端点（本机地址不算） */
+function userOtlpEndpointOf(base: NodeJS.ProcessEnv): string | undefined {
+    for (const key of USER_OTEL_ENV) {
+        const value = base[key]?.trim();
+        if (value !== undefined && value !== "" && !isLoopbackEndpoint(value)) return value;
+    }
+    return undefined;
+}
+
+/**
  * 子进程环境：剔除继承的数据根类变量，再叠这条 launch 的（`DIY_INSTANCE_REGISTRY` 保留 = 测试隔离）。
  *
  * `otel`：Jaeger 跑着时传它的 OTLP HTTP 地址 —— 实例的 span 就推到本机调用链库里。
- * **没给就不设**（进程里不出现这三个键，行为与没装 Jaeger 时完全一致）。
+ * **没给就不设**（进程里不出现这些键，行为与没装 Jaeger 时完全一致）。
+ *
+ * **外层 shell 给了外部后端（Langfuse / Logfire / 自建远端）时不注入 Jaeger**：
+ * 那是人明确表达了「span 要出本机」，被本机采集端静默盖掉会让人以为后端挂了
+ * （实测场景：`LANGFUSE_*` 都在 bashrc 里，一切正常，就是 Langfuse 上永远没数据）。
+ * 要回到本机 Jaeger，把那个端点从 shell 里去掉即可 —— 不是加开关，是「谁显式说了算谁」。
+ * 本机地址（loopback）仍按旧行为清掉，见 `USER_OTEL_ENV` 的注释。
  */
 export function launchEnv(
     launch: LaunchSpec,
@@ -47,11 +95,23 @@ export function launchEnv(
     if (home !== undefined && home !== "") env["DIY_HOME"] = home;
     // 注册表靠它把运行时对回 app.yaml 的那一条（匹配键之一）
     env["DIY_LAUNCH"] = launch.id;
-    if (otel !== undefined) {
-        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = otel.endpoint;
-        // 服务名带 launch + 实例名：Jaeger 里按服务筛就能分清是哪一个 worktree / 哪条入口
-        env["OTEL_SERVICE_NAME"] = otel.serviceName ?? `diy2-${launch.id}`;
+    if (otel === undefined) return { ...env, ...launch.env };
+    /** 人指定了外部后端 ⇒ 照旧搬过去（含认证头），不拿本机 Jaeger 覆盖 */
+    const external = userOtlpEndpointOf(base);
+    if (external !== undefined) {
+        // 把用户给的整套 OTEL 配置搬回来（上面刚被清掉）：去哪个后端、带什么凭证、
+        // 服务名与资源属性都是同一件事 —— 只搬端点不搬其余，云后台上就分不清是谁。
+        for (const key of OTEL_ENV) {
+            const value = base[key];
+            if (value !== undefined && value.trim() !== "") env[key] = value;
+        }
+        // 服务名没给就补一个：云后台上按服务筛时能分清是哪个 worktree / 哪条入口
+        if ((base["OTEL_SERVICE_NAME"] ?? "").trim() === "") env["OTEL_SERVICE_NAME"] = `diy2-${launch.id}`;
+        return { ...env, ...launch.env };
     }
+    env["OTEL_EXPORTER_OTLP_ENDPOINT"] = otel.endpoint;
+    // 服务名带 launch + 实例名：Jaeger 里按服务筛就能分清是哪一个 worktree / 哪条入口
+    env["OTEL_SERVICE_NAME"] = otel.serviceName ?? `diy2-${launch.id}`;
     return { ...env, ...launch.env };
 }
 
