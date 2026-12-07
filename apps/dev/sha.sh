@@ -150,8 +150,16 @@ _build_renderer() {
   run mkdir -p "$d"
   # 样式源在 UI 包里：直接给仓库内路径（apps/dev 没有自己的 node_modules，`./node_modules/...` 解析不到）
   run npx @tailwindcss/cli -i "$(_repo_root)/pkgs/dev-ui/src/index.css" -o "$d/index.css" --minify
+  # `--alias:react` / `--alias:react-dom` 不能省（##531）：`@diy-agent/workbench-shell` 等
+  # 是 file: 依赖，esbuild 按**真实路径**（主仓）解析它的 import，于是它的 `react` 解析到
+  # 主仓那份 —— 一份界面里进了两个 React，第一个 hook 就炸
+  # `Cannot read properties of null (reading 'useState')`。
+  # 别名把它们钉到本仓这一份（子路径 `react/jsx-runtime` 也跟着走，jsx=automatic 要用）。
   run npx esbuild renderer.ts --bundle --platform=browser --format=iife --target=es2022 \
-    --jsx=automatic --define:process.env.NODE_ENV='"production"' --minify --outfile="$d/index.js"
+    --jsx=automatic --define:process.env.NODE_ENV='"production"' \
+    "--alias:react=$(_repo_root)/node_modules/react" \
+    "--alias:react-dom=$(_repo_root)/node_modules/react-dom" \
+    --minify --outfile="$d/index.js"
   run cp index.html "$d/index.html"
 }
 

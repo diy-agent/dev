@@ -14,10 +14,12 @@ import { external, launch, runningLaunch, snapshot } from "../../src/testing/fix
 describe("应用页：launch 的启停", () => {
     it("点「启动」⇒ 发出 start（带对的工作区/app/launch），界面出现操作结果", async () => {
         const ui = renderUi({ snapshot: snapshot(), handlers: { start: () => ({ ok: true }) } });
-        // 先选中那条 launch（chip 只选中，不启停）
+        // 先选中那条 launch（chip 只选中，不启停）。
+        // ⚠️ 选中态走 store，而 store 的通知是**微任务批处理**（`QueueMicrotask`）——
+        // 点完立刻同步查会看不到详情。`findBy*` 等到那一拍，别改成 `getBy*`。
         fireEvent.click(chipFor(document.body, "lab"));
         // 详情里出现「启动」按钮
-        fireEvent.click(screen.getByRole("button", { name: "启动" }));
+        fireEvent.click(await screen.findByRole("button", { name: "启动" }));
 
         expect(ui.calls).toEqual([
             {
@@ -32,21 +34,22 @@ describe("应用页：launch 的启停", () => {
             snapshot: snapshot({ launches: [runningLaunch()], worktreeCount: 1, runningCount: 1 }),
         });
         fireEvent.click(chipFor(document.body, "lab"));
+        await screen.findByText(/4242/);
 
         expect(ui.text()).toContain("4242");
         expect(ui.text()).toContain("18888");
     });
 
-    it("运行中时给的是「停止」而不是「启动」（破坏性动作有明确入口）", () => {
+    it("运行中时给的是「停止」而不是「启动」（破坏性动作有明确入口）", async () => {
         renderUi({ snapshot: snapshot({ launches: [runningLaunch()], runningCount: 1 }), handlers: { stop: () => ({ ok: true }) } });
         fireEvent.click(chipFor(document.body, "lab"));
+        await screen.findByRole("button", { name: "停止" });
         expect(screen.queryByRole("button", { name: "启动" })).toBeNull();
-        expect(screen.getByRole("button", { name: "停止" })).toBeTruthy();
     });
 });
 
 describe("应用页：外部实例只读", () => {
-    it("点开外部实例 ⇒ 标明真生产、且**没有**启动/停止入口", () => {
+    it("点开外部实例 ⇒ 标明真生产、且**没有**启动/停止入口", async () => {
         const ui = renderUi({
             snapshot: snapshot({ launches: [], externals: [external()], worktreeInstances: {} }),
         });
@@ -54,6 +57,7 @@ describe("应用页：外部实例只读", () => {
         const row = [...document.querySelectorAll("button")].find((el) => (el.textContent ?? "").includes("999"));
         expect(row).toBeTruthy();
         fireEvent.click(row!);
+        await screen.findByText(/真生产/);
 
         expect(ui.text()).toContain("真生产");
         expect(ui.text()).toContain("只读");

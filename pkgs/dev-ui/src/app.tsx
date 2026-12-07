@@ -25,6 +25,7 @@ import type { SlotRegistry } from "./slots.js";
 import { FilesPane } from "./files.js";
 import { RefPane } from "./ref.js";
 import { TrafficPanel } from "./devtools.js";
+import { notify as toast, selectExternal, selectLaunch, selectWorktree, selection as selectionStore } from "./selection.js";
 
 export interface UiContext {
     readonly store: SnapshotStore<DevSnapshot | null>;
@@ -58,27 +59,16 @@ const selectSessionLines = (s: CommandSession | null): readonly string[] => s?.l
 const selectSessionKey = (s: CommandSession | null): string =>
     s === null ? "" : `${String(s.id)}:${String(s.lines.length)}:${s.running ? "1" : "0"}`;
 
-/** 选中态：一条 launch 或一个外部实例（UI 态，不进 store） */
-export type Selection =
-    | { readonly kind: "launch"; readonly launch: LaunchStatus }
-    | { readonly kind: "external"; readonly pid: number }
-    /** worktree 详情（点交叉表的分支行进入）；只存路径，每帧从快照重查 */
-    | { readonly kind: "worktree"; readonly path: string }
-    | null;
+/**
+ * 选中态住在 `selection.ts` 的 store 里（##531）：导航与内容区是两个渲染入口，
+ * 模块级变量服务不了它们。类型从那边再导出，调用方不用改 import。
+ */
+export type { Selection } from "./selection.js";
 
 function refOf(launch: LaunchStatus): LaunchRef {
     return { worktree: launch.worktree, app: launch.app, launch: launch.launch };
 }
 
-function groupByWorktree(launches: readonly LaunchStatus[]): Map<string, LaunchStatus[]> {
-    const out = new Map<string, LaunchStatus[]>();
-    for (const launch of launches) {
-        const list = out.get(launch.worktree);
-        if (list === undefined) out.set(launch.worktree, [launch]);
-        else list.push(launch);
-    }
-    return out;
-}
 
 /**
  * 用户偏好持久化（折叠的仓库 / 只显示运行中）。
@@ -195,8 +185,10 @@ function buildTree(launches: readonly LaunchStatus[]): Map<string, { rows: TreeR
     return out;
 }
 
-function Sidebar(props: { ctx: UiContext; selection: Selection; onSelect: (sel: Selection) => void }) {
+/** 导航本体（旧 `<App>` 的左栏）：选中态从 store 读，点了写回 store */
+export function LaunchList(props: { ctx: UiContext }) {
     const snapshot = useSlice(props.ctx, selectSnapshot);
+    const selected = useStoreSlice(selectionStore, (s) => s);
     // 两个界面偏好都持久化（老界面用 localStorage 的 dev.collapsedRepos / dev.onlyRunning，沿用同名键）
     const [collapsed, setCollapsed] = usePersisted<string[]>(
         "dev.collapsedRepos",
@@ -259,7 +251,7 @@ function Sidebar(props: { ctx: UiContext; selection: Selection; onSelect: (sel: 
                                 <tbody>
                                     {rows.map((row) => {
                                         const running = snapshot.worktreeInstances[row.worktree] ?? [];
-                                        const selected = props.selection?.kind === "worktree" && props.selection.path === row.worktree;
+                                        const isWorktreeSelected = selected?.kind === "worktree" && selected.path === row.worktree;
                                         const empty = onlyRunning && !row.byApp.size;
                                         if (onlyRunning && ![...row.byApp.values()].some((list) => list.some((l) => l.running || l.starting))) return null;
                                         return (
@@ -267,8 +259,8 @@ function Sidebar(props: { ctx: UiContext; selection: Selection; onSelect: (sel: 
                                                 <th className="whitespace-nowrap px-2 py-1 text-left font-normal">
                                                     <button
                                                         type="button"
-                                                        onClick={() => props.onSelect({ kind: "worktree", path: row.worktree })}
-                                                        className={`rounded px-1 ${selected ? "bg-primary-container text-on-primary-container" : "hover:bg-surface-high"}`}
+                                                        onClick={() => selectWorktree(row.worktree)}
+                                                        className={`rounded px-1 ${isWorktreeSelected ? "bg-primary-container text-on-primary-container" : "hover:bg-surface-high"}`}
                                                         title={`${row.worktree}\n点击看这个 worktree 的详情`}
                                                     >
                                                         {row.branch ?? (row.path.split("/").at(-1) ?? "?")}
@@ -296,8 +288,8 @@ function Sidebar(props: { ctx: UiContext; selection: Selection; onSelect: (sel: 
                                                                     <LaunchChip
                                                                         key={launch.key}
                                                                         launch={launch}
-                                                                        selected={props.selection?.kind === "launch" && props.selection.launch.key === launch.key}
-                                                                        onSelect={() => props.onSelect({ kind: "launch", launch })}
+                                                                        selected={selected?.kind === "launch" && selected.key === launch.key}
+                                                                        onSelect={() => selectLaunch(launch.worktree, launch.key)}
                                                                     />
                                                                 ))}
                                                             </div>
@@ -321,9 +313,9 @@ function Sidebar(props: { ctx: UiContext; selection: Selection; onSelect: (sel: 
                             <button
                                 key={item.pid}
                                 type="button"
-                                onClick={() => props.onSelect({ kind: "external", pid: item.pid })}
+                                onClick={() => selectExternal(item.pid)}
                                 className={`flex items-baseline gap-2 rounded px-1 py-0.5 text-left text-[11px] hover:bg-surface-high ${
-                                    props.selection?.kind === "external" && props.selection.pid === item.pid
+                                    selected?.kind === "external" && selected.pid === item.pid
                                         ? "bg-primary-container text-on-primary-container"
                                         : ""
                                 }`}
@@ -388,8 +380,9 @@ function formatStartedAt(iso: string | null): string {
 type OpenWhich = "app" | "worktree" | "home" | "yaml";
 type OpenMode = "finder" | "editor" | "terminal";
 
-function ActionBar(props: { ctx: UiContext; launch: LaunchStatus; notify: (text: string) => void }) {
-    const { ctx, launch, notify } = props;
+function ActionBar(props: { ctx: UiContext; launch: LaunchStatus }) {
+    const { ctx, launch } = props;
+    const notify = toast;
     const ref = refOf(launch);
     const guard = (promise: Promise<void>, failPrefix = ""): void => {
         void promise.catch((e: unknown) => notify(`${failPrefix}${e instanceof Error ? e.message : String(e)}`));
@@ -498,14 +491,14 @@ function InstancesCard(props: { launch: LaunchStatus }) {
     );
 }
 
-function BuildCard(props: { ctx: UiContext; launch: LaunchStatus; notify: (text: string) => void }) {
+function BuildCard(props: { ctx: UiContext; launch: LaunchStatus }) {
     const [busy, setBusy] = useState<string | null>(null);
     const run = (command: BuildCommand): void => {
         setBusy(command);
         void props.ctx.client
             .run(refOf(props.launch), command)
-            .then(() => props.notify(`已开始 ${command}`))
-            .catch((e: unknown) => props.notify(`命令启动失败：${e instanceof Error ? e.message : String(e)}`))
+            .then(() => toast(`已开始 ${command}`))
+            .catch((e: unknown) => toast(`命令启动失败：${e instanceof Error ? e.message : String(e)}`))
             .finally(() => setBusy(null));
     };
     return (
@@ -545,7 +538,7 @@ function LogCard(props: { ctx: UiContext }) {
     );
 }
 
-function LaunchDetail(props: { ctx: UiContext; launch: LaunchStatus; notify: (text: string) => void }) {
+function LaunchDetail(props: { ctx: UiContext; launch: LaunchStatus }) {
     const { launch, ctx } = props;
     const [tab, setTab] = useState<"info" | "files" | "ref" | "traffic">("info");
     const runtime = launch.runtime;
@@ -611,7 +604,7 @@ function LaunchDetail(props: { ctx: UiContext; launch: LaunchStatus; notify: (te
                 </h1>
                 <span className="text-[11px] text-on-surface-variant">{launch.launchTitle}</span>
             </div>
-            <ActionBar ctx={ctx} launch={launch} notify={props.notify} />
+            <ActionBar ctx={ctx} launch={launch} />
 
             {launch.configIssues.length > 0 ? (
                 <div className="rounded-md border border-error p-2 text-[11px] text-error">
@@ -639,8 +632,8 @@ function LaunchDetail(props: { ctx: UiContext; launch: LaunchStatus; notify: (te
                 onOpenUrl={(url) => {
                     void ctx.client
                         .openUrl(url)
-                        .then((res) => props.notify(res.ok ? `已打开：${res.reason}` : `打开失败：${res.reason}`))
-                        .catch((e: unknown) => props.notify(`打开失败：${e instanceof Error ? e.message : String(e)}`));
+                        .then((res) => toast(res.ok ? `已打开：${res.reason}` : `打开失败：${res.reason}`))
+                        .catch((e: unknown) => toast(`打开失败：${e instanceof Error ? e.message : String(e)}`));
                 }}
             />
             <InstancesCard launch={launch} />
@@ -658,7 +651,7 @@ function LaunchDetail(props: { ctx: UiContext; launch: LaunchStatus; notify: (te
                 </Card>
             ) : null}
 
-            <BuildCard ctx={ctx} launch={launch} notify={props.notify} />
+            <BuildCard ctx={ctx} launch={launch} />
             {ctx.slots.contributions<{ ctx: UiContext; launch: LaunchStatus }>("detail").map((c) => (
                 <div key={c.id}>{c.render({ ctx, launch }) as ReactNode}</div>
             ))}
@@ -667,7 +660,7 @@ function LaunchDetail(props: { ctx: UiContext; launch: LaunchStatus; notify: (te
     );
 }
 
-function WorktreeDetail(props: { ctx: UiContext; path: string; onSelect: (sel: Selection) => void }) {
+function WorktreeDetail(props: { ctx: UiContext; path: string }) {
     const snapshot = useSlice(props.ctx, selectSnapshot);
     const [tab, setTab] = useState<"info" | "files" | "ref">("info");
     const launches = (snapshot?.launches ?? []).filter((item) => item.worktree === props.path);
@@ -749,7 +742,7 @@ function WorktreeDetail(props: { ctx: UiContext; path: string; onSelect: (sel: S
                 <div className="flex flex-col gap-1">
                     {launches.map((launch) => (
                         <div key={launch.key} className="flex items-baseline gap-2 text-[11px]">
-                            <button type="button" className="rounded px-1 hover:bg-surface-high" onClick={() => props.onSelect({ kind: "launch", launch })}>
+                            <button type="button" className="rounded px-1 hover:bg-surface-high" onClick={() => selectLaunch(launch.worktree, launch.key)}>
                                 {launch.app}.{launch.launch}
                             </button>
                             <span className="truncate font-mono text-[10px] text-on-surface-variant">{launch.command}</span>
@@ -825,80 +818,34 @@ function ExternalDetail(props: { ctx: UiContext; item: ExternalInstance }) {
 
 export interface AppProps {
     readonly ctx: UiContext;
-    readonly selection: Selection;
-    readonly onSelect: (sel: Selection) => void;
-    readonly notify: (text: string) => void;
 }
 
 /**
- * 可拖拽分隔条 + 宽度持久化（老界面用 workbench-ui 的 createSplitPane + `dev.splitWidth`）。
+ * 详情区（中心区域的那个 view）：按选中态从**最新快照**重查要画的东西。
  *
- * 为什么自己写这 20 行而不再引一个库：React 里它就是「pointerdown → window 上跟 mousemove → up 收尾」
- * 三件事；引库反而要处理它的 DOM 结构与我们的 flex 布局打架。宽度只在松手时落盘，拖动中不写 localStorage。
+ * 选中态只存标识（`selection.ts`），不存整条对象 —— 快照每秒刷新，存对象会把某一帧钉住，
+ * 详情页就一直显示过期数据（旧版为此专门加过「按 pid 重新查」的补丁）。
  */
-function useSplitWidth(): [number, (width: number, persist: boolean) => void] {
-    const [stored, setStored] = usePersisted<number>(
-        "dev.splitWidth",
-        300,
-        (raw) => {
-            const n = Number(raw);
-            return Number.isFinite(n) ? Math.min(560, Math.max(240, n)) : 300;
-        },
-        (value) => String(Math.round(value)),
-    );
-    const [width, setWidth] = useState(stored);
-    const update = useCallback(
-        (next: number, persist: boolean) => {
-            const clamped = Math.min(560, Math.max(240, next));
-            setWidth(clamped);
-            if (persist) setStored(clamped);
-        },
-        [setStored],
-    );
-    return [width, update];
-}
-
 export function App(props: AppProps) {
     const snapshot = useSlice(props.ctx, selectSnapshot);
-    const [sideWidth, setSideWidth] = useSplitWidth();
-    // 外部实例每次快照可能换对象 ⇒ 按 pid 重新查，别把 selection 里的旧对象直接渲染（会显示过期数据）
-    const externalPid = props.selection?.kind === "external" ? props.selection.pid : null;
-    const external = externalPid === null ? null : (snapshot?.externals.find((item) => item.pid === externalPid) ?? null);
-    return (
-        <div className="flex h-full">
-            <aside className="shrink-0 overflow-hidden" style={{ width: `${String(sideWidth)}px` }}>
-                <Sidebar ctx={props.ctx} selection={props.selection} onSelect={props.onSelect} />
-            </aside>
-            <div
-                role="separator"
-                aria-orientation="vertical"
-                title="拖动调整宽度"
-                className="w-[5px] shrink-0 cursor-col-resize border-r border-outline hover:bg-primary/30"
-                onPointerDown={(event) => {
-                    event.preventDefault();
-                    const startX = event.clientX;
-                    const startWidth = sideWidth;
-                    const move = (e: PointerEvent): void => setSideWidth(startWidth + (e.clientX - startX), false);
-                    const up = (e: PointerEvent): void => {
-                        window.removeEventListener("pointermove", move);
-                        window.removeEventListener("pointerup", up);
-                        setSideWidth(startWidth + (e.clientX - startX), true);
-                    };
-                    window.addEventListener("pointermove", move);
-                    window.addEventListener("pointerup", up);
-                }}
-            />
-            <main className="min-w-0 flex-1">
-                {props.selection?.kind === "launch" ? (
-                    <LaunchDetail ctx={props.ctx} launch={props.selection.launch} notify={props.notify} />
-                ) : props.selection?.kind === "worktree" ? (
-                    <WorktreeDetail ctx={props.ctx} path={props.selection.path} onSelect={props.onSelect} />
-                ) : external !== null ? (
-                    <ExternalDetail ctx={props.ctx} item={external} />
-                ) : (
-                    <div className="p-3 text-[11px] text-on-surface-variant">左边选一条 launch 或一个外部实例</div>
-                )}
-            </main>
-        </div>
-    );
+    const selected = useStoreSlice(selectionStore, (s) => s);
+
+    if (selected?.kind === "external") {
+        const item = snapshot?.externals.find((x) => x.pid === selected.pid) ?? null;
+        if (item === null) return <Hint>那个外部实例已经退出了（pid {selected.pid}）</Hint>;
+        return <ExternalDetail ctx={props.ctx} item={item} />;
+    }
+    if (selected?.kind === "worktree") {
+        return <WorktreeDetail ctx={props.ctx} path={selected.path} />;
+    }
+    if (selected?.kind === "launch") {
+        const launch = snapshot?.launches.find((x) => x.key === selected.key) ?? null;
+        if (launch === null) return <Hint>那条 launch 已不在清单里（{selected.worktree}）</Hint>;
+        return <LaunchDetail ctx={props.ctx} launch={launch} />;
+    }
+    return <Hint>左边选一条 launch、一个 worktree 或一个外部实例</Hint>;
+}
+
+function Hint(props: { children: ReactNode }) {
+    return <div className="p-3 text-[11px] text-on-surface-variant">{props.children}</div>;
 }

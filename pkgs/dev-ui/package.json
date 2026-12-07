@@ -13,16 +13,19 @@
         "./renderer.css": "./src/index.css"
     },
     "dependencies": {
-        "@diy-agent/dev-core": "file:../dev-core",
-        "@diy-agent/dev-fs": "file:../dev-fs",
-        "@diy-agent/dev-server": "file:../dev-server",
-        "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
         "@codemirror/commands": "^6.8.0",
         "@codemirror/lang-javascript": "^6.2.3",
         "@codemirror/lang-yaml": "^6.1.2",
         "@codemirror/state": "^6.5.2",
         "@codemirror/view": "^6.36.4",
-        "@diy-agent/devtools-traffic": "file:../../../diy/pkgs.ts/ui/devtools-traffic"
+        "@diy-agent/dev-core": "file:../dev-core",
+        "@diy-agent/dev-fs": "file:../dev-fs",
+        "@diy-agent/dev-server": "file:../dev-server",
+        "@diy-agent/devtools-traffic": "file:../../../diy/pkgs.ts/ui/devtools-traffic",
+        "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
+        "@diy-agent/ui-shadcn": "file:../../../diy/pkgs.ts/ui/shadcn",
+        "@diy-agent/workbench-shell": "file:../../../diy/pkgs.ts/ui/workbench-shell",
+        "lucide-react": "^0.545.0"
     },
     "peerDependencies": {
         "react": "^19.0.0",

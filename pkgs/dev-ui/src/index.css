@@ -13,6 +13,10 @@
 @import "../../../../diy/pkgs.ts/ui/design/src/index.css";
 @import "../../../../diy/pkgs.ts/ui/design/src/diy/tailwind.css";
 
+/* 工作台壳的样式与骨架（##531）：`@diy-agent/workbench-shell` 的 theme.css 是**纯 CSS**
+   （只有 .wb-* 类，不用 tailwind 工具类），所以直接 @import 即可，不需要 @source 扫它。 */
+@import "@diy-agent/workbench-shell/theme.css";
+
 @source "./";
 
 @theme inline {
@@ -52,4 +56,29 @@ body {
     border-radius: 5px;
     border: 2px solid transparent;
     background-clip: content-box;
+}
+
+/*
+ * ── 壳要的语义变量（##531）─────────────────────────────────────────────────
+ *
+ * `@diy-agent/workbench-shell` 的 theme.css 吃 shadcn 那套变量名（--background /
+ * --foreground / --border / --primary / --muted …），每个都带中性兜底 —— 不提供也能看，
+ * 但会是白底黑字，与 dev 的 M3 明暗主题分家（壳是白的、内容区是 M3 的）。
+ *
+ * 所以这里把 M3 令牌**映射到那批名字上**：dev 继续只认 `--md-sys-color-*`（视觉真源是
+ * `pkgs.ts/ui/design` 的 seed 生成物），壳照旧按 shadcn 名字取值 —— 两边各说各的话，
+ * 只有这一处翻译。配套 `docs/ui-architecture.md` 的「视觉真源」一条。
+ */
+:root {
+    --background: var(--md-sys-color-surface);
+    --foreground: var(--md-sys-color-on-surface);
+    --muted: var(--md-sys-color-surface-container);
+    --muted-foreground: var(--md-sys-color-on-surface-variant);
+    --border: var(--md-sys-color-outline-variant);
+    --primary: var(--md-sys-color-primary);
+    --primary-foreground: var(--md-sys-color-on-primary);
+    --popover: var(--md-sys-color-surface-container-high);
+    --popover-foreground: var(--md-sys-color-on-surface);
+    --card: var(--md-sys-color-surface-container-low);
+    --card-foreground: var(--md-sys-color-on-surface);
 }

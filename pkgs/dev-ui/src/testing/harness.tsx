@@ -7,11 +7,12 @@
  * 只替身一处：page 桥（`bridge.invoke`）—— 它背后是 Electron IPC，测试里换成脚本化 handler，
  * 顺手把「调了哪个方法、带什么参数」记下来（`calls`），这就是 UI 层最该断言的契约。
  */
-import { useState } from "react";
 import { render, type RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CommandSession, DevSnapshot, LaunchStatus } from "@diy-agent/dev-core/shared";
-import { App, type Selection } from "../app.js";
+import { App, LaunchList } from "../app.js";
+import { selection } from "../selection.js";
+import type { Selection } from "../selection.js";
 import { createDevClient, type PageBridge } from "../client.js";
 import { SlotRegistry } from "../slots.js";
 import { SnapshotStore } from "../store.js";
@@ -35,6 +36,8 @@ export interface Ui {
     rerender(next: DevSnapshot): void;
     /** 查看当前界面文本（用户看得到的东西） */
     text(): string;
+    /** 设选中态（生产里由导航写 store；测试直接写同一处） */
+    select(sel: Selection): void;
     readonly user: ReturnType<typeof userEvent.setup>;
     readonly result: RenderResult;
     unmount(): void;
@@ -57,14 +60,21 @@ export function renderUi(options: RenderUiOptions): Ui {
     const slots = new SlotRegistry();
     const ctx = { store, session, slots, client };
 
-    // 选中态是 UI 态（与生产一致：由 Shell 持有），这里用一个极薄的容器承接
-    function Host() {
-        const [selection, setSelection] = useState<Selection>(null);
-        return <App ctx={ctx} selection={selection} onSelect={setSelection} notify={() => undefined} />;
-    }
-
     const user = userEvent.setup();
-    const result = render(<Host />);
+    // 选中态住在 `selection.ts` 的 store 里（生产也是），测前清一次别串味
+    selection.set(null);
+    /**
+     * 渲染**两块**，与生产一致：导航（`LaunchList`）+ 详情（`App`）。
+     *
+     * 生产里这两块由 workbench 壳分成 `navRail` 与中心区域两个渲染入口（##531），
+     * 只渲染 `App` 就等于测一个壳里不存在的界面 —— 点击 chip 无处可点。
+     */
+    const result = render(
+        <>
+            <LaunchList ctx={ctx} />
+            <App ctx={ctx} />
+        </>,
+    );
     return {
         calls,
         user,
@@ -72,6 +82,9 @@ export function renderUi(options: RenderUiOptions): Ui {
         text: () => document.body.textContent ?? "",
         rerender: (next: DevSnapshot) => {
             store.set(next);
+        },
+        select: (sel: Selection) => {
+            selection.set(sel);
         },
         unmount: () => result.unmount(),
     };

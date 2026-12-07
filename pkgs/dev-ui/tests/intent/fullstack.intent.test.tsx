@@ -53,7 +53,8 @@ describe("全栈：真 core 算出来的快照驱动界面", () => {
     it("点「启动」⇒ 真 startLaunch 走到（spawn 被换成写注册表）⇒ 刷新后界面显示运行中", async () => {
         const ui = renderUi({ snapshot: pageModule.snapshot(), handlers: realHandlers() });
         fireEvent.click(chipFor(document.body, "lab"));
-        fireEvent.click(ui.result.getByRole("button", { name: "启动" }));
+        // 选中态走 store（微任务批处理），详情是异步出现的 —— 用 find 等，别用 get
+        fireEvent.click(await ui.result.findByRole("button", { name: "启动" }));
         await new Promise((r) => setTimeout(r, 50)); // startLaunch 是同步的，这里只是让 microtask 走完
 
         // 真 core 重新算快照（读真注册表）→ 喂回界面
@@ -65,10 +66,11 @@ describe("全栈：真 core 算出来的快照驱动界面", () => {
         expect(fx.record).toBeTypeOf("function");
     });
 
-    it("注册表被清空（模拟实例退出）⇒ 刷新后回到未启动", () => {
+    it("注册表被清空（模拟实例退出）⇒ 刷新后回到未启动", async () => {
         fx.clearRecords();
         const ui = renderUi({ snapshot: pageModule.snapshot(), handlers: realHandlers() });
         fireEvent.click(chipFor(document.body, "lab"));
+        await ui.result.findByRole("button", { name: "启动" });
         expect(ui.text()).toContain("未启动");
     });
 });
