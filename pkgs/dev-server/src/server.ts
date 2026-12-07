@@ -172,7 +172,7 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     log(`[dev] web 已起：${url}（pid=${String(process.pid)} home=${options.home}）`);
 
     const close = async (): Promise<void> => {
-        for (const drop of [...cleanups]) drop();
+        for (const drop of cleanups) drop();
         await new Promise<void>((resolve) => {
             // 先掐客户端：ws 连接不断，server.close 会一直等
             for (const client of wss.clients) client.terminate();

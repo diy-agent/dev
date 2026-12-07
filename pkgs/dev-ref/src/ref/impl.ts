@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ServerBinding } from "@diy-agent/rpc";
 import { localISOString } from "@diy-agent/time";
-import { refApi, refService, type RefEntry } from "./api";
+import { refService, type RefEntry } from "./api";
 import * as store from "./store";
 import * as git from "./git";
 import { getDefaultRenderer } from "./render";
@@ -28,8 +28,6 @@ type SyncError = { spec: string; message: string };
 
 /** 把 ref 全部 handler 绑定到给定 ServerBinding（本地 mem transport 场景）。 */
 export function bindRefHandlers(binding: ServerBinding, rt: RefRuntime): void {
-    const ref = refApi.ref;
-
     // 用 service 绑定（**别用 `binding._on` 手写路径**）：handler 形状与 api 树同构 ⇒
     // 少写一个方法 / 拼错路径都是编译期错误。上一版手写 `"ref.add"` 就漏了 service 前缀，
     // 客户端请求 `diy.dev.ref.ref.add` 时服务端没有注册，运行期才报 "Unknown method"。

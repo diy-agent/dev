@@ -10,6 +10,7 @@
 #   dev app            同上
 #   dev app lab        明确 lab 变体
 #   dev app staging    预生产（prod 构建 + 隔离数据根 build/staging/home）
+#   dev web            浏览器形态（##531）：起 HTTP + ws 服务，不启 electron；地址在日志里
 #   dev list           列出 app.yaml 里的 launch id
 #   dev --help
 #
@@ -31,7 +32,7 @@ APP_YAML="$APP_DIR/app.yaml"
 MAIN="$APP_DIR/build/app/main/index.mjs"
 
 usage() {
-  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 # 读 app.yaml：`variants` 列 id，`launch_command <id>` 取 command

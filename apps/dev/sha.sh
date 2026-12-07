@@ -218,18 +218,36 @@ run.staging() {
   DIY_DEV_HOME="$home" DIY_DEV_NAME="$name" _run_variant staging production "${build:-0}"
 }
 
+# ⚠️ `sha.def` 必须在 `#:` 注释块**之前**：帮助提取器只认「紧邻函数定义」的连续 `#:` 块，
+# 中间夹一行非注释就整块失效（症状：`-h` 里只有 usage + options，detail 一行不显示）。
+sha.def "web" --opt "--port:string::端口（缺省 0 = 内核分配）" --opt "--home:string::数据根（缺省 build/web/home）" --desc "起 web 形态（浏览器）"
 #: 起 web 形态（##531）：单端口同时发页面与 /rpc，浏览器直接打开，不启 electron
 #: 用法: ./sha.sh web [--port <端口>] [--home <数据根>]
-sha.def "web" --opt "--port:string::端口（缺省 0 = 内核分配）" --opt "--home:string::数据根（缺省 build/web/home）" --desc "起 web 形态（浏览器）"
+#: 停：前台 Ctrl-C；后台起的 `pkill -f 'build/app/server/index.mjs'`。
+#: 只编界面 + server，**不**编 main/preload（那两个要 electron 壳，`dev web` 用不上）。
 web() {
   local port home
   sha.parse "$@" || return $?
-  # web 只需要界面产物（main/preload 是 electron 的，用不上）
-  if [ ! -f "$(_build_dir)/renderer/index.html" ]; then build; fi
-  _build_server
+  _ensure_web_build
   local d; d="$(_build_dir)"
   echo "${info}web：产物 ${d}（数据根 ${home:-$(_repo_root)/build/web/home}）${reset}"
   run env ${home:+DIY_HOME="$home"} ${port:+DIY_PORT="$port"} node "$d/server/index.mjs"
+}
+
+#: 只备齐 web 要的那几件（界面 + server），**不碰** electron 侧。
+#:
+#: 为什么不复用 `build`：`build` 还编 `main.ts` / `preload.ts`，那两个 import
+#: `@diy-agent/workbench`（electron 壳）→ 连带解析 `@diy-agent/rpc` 的 dist。
+#: 而 dev 仓的 `@diy-agent/*` 是 `file:` 指向**主仓**，主仓 node_modules 又可能指向别的 worktree
+#: （实测 2026-12-07：主仓 `node_modules/@diy-agent/rpc` → `diy.worktrees/46-envelope-port/…`，
+#: 那边没 dist）⇒ `dev web` 在根本用不到 electron 的地方失败：
+#: `Could not resolve "@diy-agent/rpc" ... "./dist/index.js" was not found`。
+#: web 形态要的就是「浏览器能跑的那份 + 一个 node 服务」，别让它依赖 electron 的构建链。
+_ensure_web_build() {
+  local d; d="$(_build_dir)"
+  run npx tsc -p tsconfig.build.json
+  [ -f "$d/renderer/index.html" ] || { _build_deps; _build_renderer; }
+  _build_server
 }
 
 #: 弃用：等价于 `run lab`

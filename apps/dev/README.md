@@ -6,8 +6,10 @@
 
 | 位置 | 说明 |
 |------|------|
-| `apps/dev/` | 装配器：插件清单（`index.ts`）+ 窗口入口（`main.ts`）+ preload + renderer 打包入口 |
-| `@diy-agent/dev-page` | 页面插件：主进程方法表（`page.ts`，含并进来的 ref 域 `ref-page.ts`）+ 界面（`renderer.ts`；文件页签在 `files-view.ts`） |
+| `apps/dev/` | 装配器：插件清单（`index.ts`）+ 窗口入口（`main.ts`）+ preload + `server.ts`（web 形态）+ `renderer.ts`（界面打包入口） |
+| `@diy-agent/dev-page` | **页面方法表**（`page.ts`，含并进来的 ref 域 `ref-page.ts`）：Electron 与 web 两形态共用同一份 |
+| `@diy-agent/dev-server` | web 形态的 HTTP + 静态 + ws `/rpc` 服务（**零 electron 依赖**） |
+| `@diy-agent/dev-ui` | 界面：`shell.tsx`（页模板 + 导航，壳来自 `workbench-shell`）+ `app.tsx`（详情）+ `selection.ts`（选中态 store） |
 | `@diy-agent/dev-fs` | 文件能力：`@diy-agent/rpc` 声明式 API（`fs.list/read/write`）+ worktree 内路径 jail |
 | `@diy-agent/dev-core` | 业务层：`discovery` / `instances` / `actions` / `shared`（纯逻辑，单测在这） |
 
@@ -15,6 +17,7 @@
 
 ```bash
 ./sha.sh build                 # 只构建：产物一份，落在 build/app/（与变体无关）
+./sha.sh web                   # **浏览器里用**（不启 electron）：见下面「web 形态」一节
 ./sha.sh run lab               # 构建 + 起 lab 实例（development、CDP 9223、副屏）
 ./sha.sh run lab --home build/lab/alt/home --name ab   # 再起一份：显式数据根 + 名字（没有 slot）
 ./sha.sh run staging           # 预生产（production + build/staging/1/home）
@@ -28,6 +31,35 @@
 ./sha.sh app list      # 本 worktree 在跑的实例（名字 / pid / 数据根）
 ./sha.sh app stop 2    # 停某一份（也可写 pid）
 ./sha.sh app stop all  # 全停
+
+## web 形态（##531）：一条命令，浏览器里用
+
+业务在浏览器，electron 只做壳。同一天里两种形态并存，**共用一份界面产物与方法表**：
+
+```bash
+cd apps/dev
+./sha.sh web                      # 缺省端口由内核分配，日志里给完整地址
+./sha.sh web --port 5322          # 固定端口
+./sha.sh web --home build/web/home  # 换数据根（只用于身份自报与 ref 镜像）
+```
+
+- **地址**：起完日志打一行 `[dev] web 已起：http://127.0.0.1:<端口>`，浏览器直接打开；
+  单端口同时发页面与 ws `/rpc`（`diy.dev.web` / `diy.dev.fs` 挂同一条连接）。
+- **停**：前台 `Ctrl-C`；后台起的用 `pkill -f 'build/app/server/index.mjs'`。
+  数据根 `<仓库根>/build/web/home` 可以随时删（它不参与 Electron 版的实例注册，
+  所以**不抢单实例锁**——两形态能同时活着）。
+- **它不编 electron 侧**：`_ensure_web_build` 只出 `tsc + 界面 + server`。完整 `build` 还会编
+  `main.ts` / `preload.ts`（import `@diy-agent/workbench`），那条链要解 `@diy-agent/rpc` 的 dist，
+  而 dev 仓的 `@diy-agent/*` 是 `file:` 指向主仓 —— 主仓没构建时 `dev web` 会在根本用不到的
+  地方失败（实测：`Could not resolve "@diy-agent/rpc"`）。
+
+| 形态 | 命令 | 界面从哪来 | 本机能力怎么走 |
+|------|------|-----------|---------------|
+| 浏览器 | `./sha.sh web` | `build/app/renderer`（同一份） | 同源 ws `/rpc`（`web-bridge.ts` 自己连） |
+| Electron | `./sha.sh run lab` | 同上 | preload 注入的 `window.workbench` |
+
+界面本身走 `@diy-agent/workbench-shell`（与 diy2 同一个壳包）：一页三区域
+`applications`（中）/ `side` 文件（右）/ `metrics` 监控（下），装配在 `pkgs/dev-ui/src/shell.tsx`。
 
 ## 命令帮助是「写出来的」，不是另维护一份
 
