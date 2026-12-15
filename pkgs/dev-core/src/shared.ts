@@ -313,6 +313,43 @@ export const TRACES_METHODS = {
     open: "tracesOpen",
 } as const;
 
+// ── 本机崩溃收集（Bugsink，dev 管理生命周期；#101 从 diy2 受管服务搬来） ──────
+
+/** dev 管理的 Bugsink（Sentry 兼容崩溃收集）状态（UI / CLI / agent 共用同一形状） */
+export interface BugsinkStatus {
+    readonly running: boolean;
+    readonly pid: number | null;
+    readonly port: number;
+    /** 人能点开的面板地址 */
+    readonly url: string;
+    /** 安装目录（venv + app + db 都在这；**别删**） */
+    readonly installDir: string;
+    readonly venvDir: string;
+    readonly appDir: string;
+    readonly logFile: string;
+    readonly error: string | null;
+    /** 自愈状态（与 TracesStatus.supervise 同语义） */
+    readonly supervise: {
+        readonly intent: "running" | "stopped";
+        readonly restarts: number;
+        readonly lastExit: { at: number; reason: string } | null;
+        readonly maxAutoRestarts: number;
+    };
+    /** 给 agent 的固定入口 */
+    readonly agent: {
+        readonly url: string;
+        readonly curlExample: string;
+    };
+}
+
+/** 崩溃收集页的主进程方法名 */
+export const BUGSINK_METHODS = {
+    status: "bugsinkStatus",
+    start: "bugsinkStart",
+    stop: "bugsinkStop",
+    open: "bugsinkOpen",
+} as const;
+
 /** 从运行实例上抓一个目标（`port` 必须已知，否则无从抓取） */
 export interface MetricsTargetInput {
     readonly port: number;

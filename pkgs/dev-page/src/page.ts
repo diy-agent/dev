@@ -14,11 +14,14 @@ import type { PageContribution } from "./types.js";
 import { refMethods } from "./ref-page.js";
 import { trafficCall } from "./traffic-page.js";
 import {
+    BugsinkManager,
+    BUGSINK_METHODS,
     DevRunner,
     DEFAULT_HOME,
     DEV_METHODS,
     METRICS_METHODS,
     MetricsManager,
+    defaultBugsinkInstallDir,
     buildSnapshot,
     targetsOfSnapshot,
     cdpUrl,
@@ -53,6 +56,20 @@ const metricsManager = new MetricsManager({
     rootDir: join(REPO_ROOT, "build", "metrics"),
     // 预定义 dashboard 随仓库走（dev-core/dashboards），启动时拷进 build/metrics
     dashboardsDir: join(REPO_ROOT, "pkgs", "dev-core", "dashboards"),
+    log: (line) => console.log(line),
+});
+
+/**
+ * 本机崩溃收集（Bugsink）：管理已从 diy2 的受管服务挪到 dev（#101，用户 2026-12-15）。
+ *
+ * 运行状态落本仓 `build/bugsink/`（pid / 日志 / status.json）；安装目录（venv + app + db）
+ * 仍在设备目录 `~/.diy2/monitor/bugsink`（别删；dev-core 的 BugsinkManager 负责修 venv 解释器链接）。
+ * 它和 diy2 的 `monitor-config` 的关系：diy2 仍从自己那份 `service.json`（autoStart=false）读 DSN，
+ * 而服务在跑与否看的是 8765 端口健康 —— dev 把 Bugsink 拉起来，diy2 就认领到它。
+ */
+const bugsinkManager = new BugsinkManager({
+    rootDir: join(REPO_ROOT, "build", "bugsink"),
+    installDir: defaultBugsinkInstallDir(),
     log: (line) => console.log(line),
 });
 
@@ -308,6 +325,26 @@ if (process.env["VITEST"] === undefined && process.env["DIY_DEV_METRICS"] !== "0
     }, 800);
 }
 
+/**
+ * dev 启动即拉起 Bugsink（跟 VictoriaMetrics / Jaeger 同一个口径）。
+ *
+ * 延后 1.2s：先让窗口/页面起来；失败只记日志（CLI 仍可手动 start），绝不拖垮 dev。
+ * `DIY_DEV_BUGSINK=0` 可关（测试 / 压测）。
+ */
+if (process.env["VITEST"] === undefined && process.env["DIY_DEV_BUGSINK"] !== "0") {
+    setTimeout(() => {
+        void bugsinkManager
+            .start()
+            .then((status) => console.log(`[bugsink] 已自动启动：${status.url}`))
+            .catch((error: unknown) => {
+                console.warn(
+                    "[bugsink] 自动启动失败（./sha.sh bugsink start 可手动重试）：",
+                    error instanceof Error ? error.message : String(error),
+                );
+            });
+    }, 1200);
+}
+
 /** 主进程页面插件（workbench 的 `pages` 形状） */
 export const page: PageContribution = {
     id: "dev",
@@ -347,6 +384,17 @@ export const page: PageContribution = {
             if (which === "metrics") return openPath(status.metricsUrl, "finder");
             if (which === "api") return openPath(status.apiUrl, "finder");
             return openPath(status.vmuiUrl, "finder");
+        },
+        // ── 本机崩溃收集（Bugsink）───────────────────────────────
+        [BUGSINK_METHODS.status]: () => bugsinkManager.status(),
+        [BUGSINK_METHODS.start]: () => bugsinkManager.start({ explicit: true }),
+        [BUGSINK_METHODS.stop]: () => bugsinkManager.stop(),
+        [BUGSINK_METHODS.open]: async (args) => {
+            const which = (args as { which?: unknown } | undefined)?.which;
+            const status = await bugsinkManager.status();
+            if (which === "install") return openPath(status.installDir, "finder");
+            if (which === "log") return openPath(status.logFile, "finder");
+            return openPath(status.url, "finder");
         },
     },
 };
