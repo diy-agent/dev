@@ -27,6 +27,23 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
   （定义见主仓 `pkgs.ts/agent/agent/src/tracing.ts`）。
 - **CLI**：`./sha.sh traces status --json` / `open` / `otlp`。
 
+## 运转（Perspective：跨实例事件流分析）
+
+- 观测区域的第三个 tab：**运转**（指标 / 调用链 / 运转）。用 [FINOS Perspective](https://perspective.finos.org/) 做实时的表 + 图分析。
+  数据源是 dev 主进程的 `events.rows` RPC：读每个实例 home 的 `log/trace/*.jsonl`（按字节增量读，
+  本地文件只读，不上传）；页面 2s 轮询（可关掉实时）→ `table.replace(rows)` 原地刷新。
+- **一行 = 一个 span**：列有 `instance` / `kind`（llm / tool / step / turn / compact / rpc / other）/ `span` /
+  `model` / `provider` / `inputTokens` / `outputTokens` / `cost`（USD）/ `ttfbMs` / `durationMs` /
+  `tool` / `brief`（工具一句话摘要）/ `status` / `chatId` / `turnId` / `requestBytes` / `ts` / `time`。
+- **用法**：点右上角齿轮/图表图标切插件（Table = 数据表；Y Bar / X Bar / X/Y Line / X/Y Scatter / Heatmap 等）；
+  左侧「筛选」把 `instance` / `kind` / `model` / `status` 一选，下面「分组」拖 `instance` / `model` / `kind`，
+  度量拖 `cost` / `inputTokens` / `durationMs` 求和求均。透视配置会存到 localStorage（下次打开还在）。
+  窗口下拉选 15/30/60/240 分钟；`limit` 缺省 5000 行（超出时顶部会写「已截断」）。
+- **数据从哪里来**：`diy2` 的 OTel span（`diy2.turn` → `diy2.step` → `diy2.llm.request` / `diy2.tool.<名>`），
+  字段名见 `pkgs/dev-core/src/events.ts::activityRowOf`。
+- **为什么不用 VM**：VM 只有聚合指标（P99 / 计数），没有「这一次请求是哪个 model、多少 token、多少钱」；
+  请求级明细只在 trace jsonl 里。
+
 ## 怎么看「卡顿」
 
 1. 观测→指标页先看 **事件循环 lag 峰值 / p99** 与 **卡顿 Windows**（选实例可以只看那一台）。

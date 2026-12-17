@@ -8,6 +8,7 @@
     </head>
     <body>
         <div id="root"></div>
-        <script src="./index.js"></script>
+        <!-- type=module：renderer bundle 是 ESM（Perspective 的 d3fc 图表面板带 top-level await，iife 装不下） -->
+        <script type="module" src="./index.js"></script>
     </body>
 </html>

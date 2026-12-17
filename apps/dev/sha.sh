@@ -155,7 +155,9 @@ _build_renderer() {
   # 主仓那份 —— 一份界面里进了两个 React，第一个 hook 就炸
   # `Cannot read properties of null (reading 'useState')`。
   # 别名把它们钉到本仓这一份（子路径 `react/jsx-runtime` 也跟着走，jsx=automatic 要用）。
-  run npx esbuild renderer.ts --bundle --platform=browser --format=iife --target=es2022 \
+  # format=esm（不是 iife）：Perspective 的 d3fc 图表面板带 top-level await，iife 装不下；
+  # 对应 index.html 里写 <script type="module">。
+  run npx esbuild renderer.ts --bundle --platform=browser --format=esm --target=es2022 \
     --jsx=automatic --define:process.env.NODE_ENV='"production"' \
     "--alias:react=$(_repo_root)/node_modules/react" \
     "--alias:react-dom=$(_repo_root)/node_modules/react-dom" \

@@ -452,3 +452,81 @@ export interface LaunchRef {
     readonly app: string;
     readonly launch: string;
 }
+
+// ── 事件流（跨实例的调用级明细，给「运转」页 Perspective 分析） ─────────────────
+
+/**
+ * 一行 = 一个 span（llm 请求 / 工具调用 / step / turn / rpc）摊平后的指标。
+ *
+ * 为什么这些列：跨实例可筛选 + 实时图表分析的维度与度量——
+ * `instance` / `kind` / `span` / `model` / `provider` 是筛选维度，
+ * `durationMs` / `ttfbMs` / `inputTokens` / `outputTokens` / `cost` / `requestBytes` 是度量。
+ * 可选值缺时用 `null`（Perspective 会拿到正确的列类型，而不是整列变字符串）。
+ */
+export interface ActivityRow {
+    /** span 开始时刻（epoch ms）—— 图表横轴用；`time` 是给人看的 ISO 串 */
+    readonly ts: number;
+    readonly time: string;
+    /** 哪个实例（例「diy2.prod」「diy2.lab · 我的实验」）—— 跨实例筛选靠它 */
+    readonly instance: string;
+    readonly app: string | null;
+    readonly launch: string | null;
+    readonly worktree: string | null;
+    readonly port: number | null;
+    /** 归类：llm / tool / step / turn / compact / rpc / other */
+    readonly kind: string;
+    readonly span: string;
+    readonly status: string;
+    readonly durationMs: number;
+    readonly model: string | null;
+    readonly provider: string | null;
+    readonly ttfbMs: number | null;
+    readonly inputTokens: number | null;
+    readonly outputTokens: number | null;
+    /** 这一次调用的钱（USD） */
+    readonly cost: number | null;
+    readonly tool: string | null;
+    /** 工具调用的一句话摘要（`diy2.tool.brief`）」 */
+    readonly brief: string | null;
+    readonly finishReason: string | null;
+    readonly turnId: string | null;
+    /** 房间（会话）id（`gen_ai.conversation.id`） */
+    readonly chatId: string | null;
+    readonly requestBytes: number | null;
+    readonly rpcMethod: string | null;
+    /** 定位用：同一 trace 内的 span 直接指向 trace / span */
+    readonly traceId: string;
+    readonly spanId: string;
+}
+
+export interface EventsQueryInput {
+    /** 看最近多少分钟（缺省 30；上限 24h） */
+    readonly windowMin?: number;
+    /** 最多返回多少行（缺省 5000；上限 50000） */
+    readonly limit?: number;
+}
+
+/** 一个数据源头（某个实例的本地 trace 目录）的读取情况 */
+export interface EventsSource {
+    readonly instance: string;
+    readonly home: string;
+    readonly files: number;
+    readonly rows: number;
+    readonly error?: string;
+}
+
+/** `events.rows` 的返回 */
+export interface EventsSnapshot {
+    readonly at: number;
+    /** 实际过滤的起点（epoch ms）= at - windowMin×60s */
+    readonly since: number;
+    readonly rows: readonly ActivityRow[];
+    readonly sources: readonly EventsSource[];
+    /** true = 命中 limit 被截断了（只返回最新的 limit 行） */
+    readonly truncated: boolean;
+}
+
+/** 事件流 RPC 方法名（dev 页插件） */
+export const EVENTS_METHODS = {
+    rows: "eventsRows",
+} as const;

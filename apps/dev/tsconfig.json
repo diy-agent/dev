@@ -9,5 +9,5 @@
   },
   // 只查 web 形态能跑的部分：Electron 壳（main.ts / preload.ts / index.ts）依赖的包
   // 已被主仓 #73 删（workbench / remote / rpc-electron），进 include 只会把 check 写红。
-  "include": ["title.ts", "server.ts", "renderer.ts", "css.d.ts"]
+  "include": ["title.ts", "server.ts", "renderer.ts", "css.d.ts", "../../pkgs/dev-ui/src/perspective-inline.d.ts"]
 }

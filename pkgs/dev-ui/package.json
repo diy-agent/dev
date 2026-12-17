@@ -24,6 +24,10 @@
         "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
         "@diy-agent/ui-shadcn": "file:../../../diy/pkgs.ts/ui/shadcn",
         "@diy-agent/workbench-shell": "file:../../../diy/pkgs.ts/ui/workbench-shell",
+        "@finos/perspective": "^3.8.0",
+        "@finos/perspective-viewer": "^3.8.0",
+        "@finos/perspective-viewer-d3fc": "^3.8.0",
+        "@finos/perspective-viewer-datagrid": "^3.8.0",
         "lucide-react": "^0.545.0",
         "recharts": "^3.11.3"
     },

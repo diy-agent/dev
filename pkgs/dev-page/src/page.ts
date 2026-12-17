@@ -18,6 +18,8 @@ import {
     DevRunner,
     DEFAULT_HOME,
     DEV_METHODS,
+    EVENTS_METHODS,
+    EventsManager,
     METRICS_METHODS,
     MetricsManager,
     TRACES_METHODS,
@@ -84,6 +86,12 @@ const bugsinkManager = new BugsinkManager({
  */
 const tracesRoot = join(REPO_ROOT, "build", "traces");
 const tracesManager = new TracesManager({ rootDir: tracesRoot, log: (line) => console.log(line) });
+
+/**
+ * 事件流（跨实例调用级明细，dev「运转」页用）：读各实例 home 的本地 trace jsonl，
+ * 增量解析；页面轮询 `EVENTS_METHODS.rows` 这条 RPC。只读已落盘的文件，无生命周期。
+ */
+const eventsManager = new EventsManager();
 
 /** launchEnv 同步读 OTLP 端点（不能 await）：没起 Jaeger 就不注入任何 OTEL_* */
 setOtelEndpointProvider(() => readOtlpEndpointSync(tracesRoot));
@@ -420,6 +428,13 @@ export const page: PageContribution = {
         [METRICS_METHODS.query]: (args) => metricsManager.query(args as Parameters<MetricsManager["query"]>[0]),
         [METRICS_METHODS.panels]: (args) =>
             metricsManager.overviewPanels((args as { port?: number } | undefined)?.port),
+
+        // ── 事件流（「运转」页：Perspective 跨实例实时图表分析的明细数据）─
+        [EVENTS_METHODS.rows]: (args) =>
+            eventsManager.snapshot(
+                targetsOfSnapshot(snapshot()).map((item) => ({ ...item, home: item.diyHome })),
+                (args ?? {}) as { windowMin?: number; limit?: number },
+            ),
 
         // ── 本机调用链库（Jaeger v2）─────────────────────────────
         [TRACES_METHODS.status]: () => tracesManager.status(),

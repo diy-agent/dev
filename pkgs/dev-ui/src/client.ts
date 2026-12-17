@@ -17,6 +17,8 @@ import type {
     BuildCommand,
     CommandSession,
     DevSnapshot,
+    EventsQueryInput,
+    EventsSnapshot,
     LaunchRef,
     MetricsPanels,
     MetricsQueryInput,
@@ -26,7 +28,7 @@ import type {
     RefSyncState,
     TracesStatus,
 } from "@diy-agent/dev-core/shared";
-import { DEV_METHODS, METRICS_METHODS, REF_METHODS, TRACES_METHODS } from "@diy-agent/dev-core/shared";
+import { DEV_METHODS, EVENTS_METHODS, METRICS_METHODS, REF_METHODS, TRACES_METHODS } from "@diy-agent/dev-core/shared";
 
 /** 页面桥（workbench 宿主注入）：`pageId` = 本页插件 id */
 export interface PageBridge {
@@ -66,6 +68,10 @@ export interface DevClient {
         query(input: MetricsQueryInput): Promise<unknown>;
         /** panel 清单（读 diy2-overview.json；传 port = 只看那个实例） */
         panels(port?: number): Promise<MetricsPanels>;
+    };
+    /** 事件流：跨实例的调用级明细行（「运转」页 Perspective 的数据源） */
+    readonly events: {
+        rows(input?: EventsQueryInput): Promise<EventsSnapshot>;
     };
     /** 本机调用链库（Jaeger v2）：生命周期 + 状态 + 打开 UI */
     readonly traces: {
@@ -116,6 +122,9 @@ export function createDevClient(bridge: PageBridge, pageId = "dev"): DevClient {
             open: (which) => call<{ ok: boolean; reason: string }>(METRICS_METHODS.open, { which }),
             query: (input) => call<unknown>(METRICS_METHODS.query, input),
             panels: (port) => call<MetricsPanels>(METRICS_METHODS.panels, port === undefined ? {} : { port }),
+        },
+        events: {
+            rows: (input) => call<EventsSnapshot>(EVENTS_METHODS.rows, input ?? {}),
         },
         traces: {
             status: () => call<TracesStatus>(TRACES_METHODS.status),
