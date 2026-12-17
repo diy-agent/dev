@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
     checksumOf,
+    dashboardMatcherOf,
+    dashboardSlugOf,
+    filterDashboardExpr,
     renderScrapeConfig,
     restartDelayMs,
     renderTargetsJson,
@@ -153,5 +156,26 @@ describe("restartDelayMs（自愈退避）", () => {
     it("非法输入（0 / 负数）按第 1 次算，不返回 0 延迟", () => {
         expect(restartDelayMs(0)).toBe(1000);
         expect(restartDelayMs(-3)).toBe(1000);
+    });
+});
+
+describe("dashboard 实例过滤（每实例一份过滤版 dashboard）", () => {
+    it("matcher 用 targets.json 同一套标签（worktree 取 basename）", () => {
+        expect(dashboardMatcherOf(target())).toBe('{app="diy2", launch="lab", worktree="x"}');
+    });
+
+    it("filterDashboardExpr 给每个指标名插 matcher，by(...) 里的标签不动", () => {
+        const matcher = '{app="diy2", launch="lab"}';
+        expect(filterDashboardExpr("max by (instance) (diy2_event_loop_lag_max)", matcher)).toBe(
+            'max by (instance) (diy2_event_loop_lag_max{app="diy2", launch="lab"})',
+        );
+        expect(
+            filterDashboardExpr("sum by (verdict) (increase(diy2_event_loop_blocked_total[5m]))", matcher),
+        ).toBe('sum by (verdict) (increase(diy2_event_loop_blocked_total{app="diy2", launch="lab"}[5m]))');
+        expect(filterDashboardExpr("diy2_event_loop_cpu_ratio", "")).toBe("diy2_event_loop_cpu_ratio");
+    });
+
+    it("slug 用 launch-worktree-port，非法字符归一", () => {
+        expect(dashboardSlugOf(target())).toBe("lab-x-58354");
     });
 });

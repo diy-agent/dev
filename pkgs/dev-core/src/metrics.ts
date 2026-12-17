@@ -135,6 +135,40 @@ export function renderTargetsJson(targets: readonly MetricsTargetInput[]): strin
     return `${JSON.stringify(groups, null, 2)}\n`;
 }
 
+/**
+ * dashboard 的 expr 里出现的指标名（PromQL selector 的 metric 部分）。
+ * 只认这三种前缀：diy2_ 的本应用指标 + node_exporter 风格的 process_/system_。
+ * 过滤版 expr 就是把 matcher 插在这些名字后面；by (...) 里的标签名（le / http_route / …）不命中。
+ */
+const DASHBOARD_METRIC_RE = /\b(?:diy2|process|system)_[a-zA-Z0-9_]+\b/g;
+
+/** 一个抓取目标在 targets.json 里带的标签（与 renderTargetsJson 同一套口径） */
+export function dashboardMatcherOf(target: MetricsTargetInput): string {
+    const labels: string[] = [];
+    const quote = (value: string): string => value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+    if (target.app !== null && target.app !== undefined && target.app !== "") labels.push(`app="${quote(target.app)}"`);
+    if (target.launch !== null && target.launch !== undefined && target.launch !== "")
+        labels.push(`launch="${quote(target.launch)}"`);
+    if (target.worktree !== null && target.worktree !== undefined && target.worktree !== "")
+        labels.push(`worktree="${quote(basename(target.worktree))}"`);
+    return labels.length === 0 ? "" : `{${labels.join(", ")}}`;
+}
+
+/** 给一条 dashboard expr 加上实例过滤（`matcher` 形如 `{app="diy2", launch="lab"}`；空 = 原样） */
+export function filterDashboardExpr(expr: string, matcher: string): string {
+    if (matcher === "") return expr;
+    return expr.replace(DASHBOARD_METRIC_RE, (name) => `${name}${matcher}`);
+}
+
+/** 过滤版 dashboard 的文件名 slug（每个抓取目标一份） */
+export function dashboardSlugOf(target: MetricsTargetInput): string {
+    const parts = [target.launch ?? "", target.worktree === null || target.worktree === undefined ? "" : basename(target.worktree), String(target.port)];
+    return parts
+        .join("-")
+        .replace(/[^a-zA-Z0-9_-]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+}
+
 /** 从注册表记录推导抓取目标（CLI 用；UI 走 targetsOfSnapshot） */
 export function targetsOfRecords(records: readonly InstanceRecordLite[]): MetricsTargetInput[] {
     const out: MetricsTargetInput[] = [];
@@ -303,6 +337,61 @@ export class MetricsManager {
 
     private get dashboardsOutDir(): string {
         return join(this.rootDir, "dashboards");
+    }
+
+    /**
+     * 每个抓取目标一份过滤版 dashboard（`<stem>--<slug>.json`）：
+     *
+     * vmui 的预定义 dashboard 没有变量/下拉，但 dashboards 页有「选哪份 dashboard」的选择器 ——
+     * 每实例一份（expr 统一带 `{app=…,launch=…,worktree=…}` 过滤），选一份就只看那个实例。
+     * 基准的那份（不滤）保留，给「全部实例对比」用。
+     */
+    private async writeInstanceDashboards(targets: readonly MetricsTargetInput[]): Promise<void> {
+        if (this.dashboardsDir === undefined || !existsSync(this.dashboardsDir)) return;
+        const templates = (await readdir(this.dashboardsDir)).filter((name) => name.endsWith(".json"));
+        const written = new Set<string>();
+        await mkdir(this.dashboardsOutDir, { recursive: true });
+        for (const name of templates) {
+            let base: { title?: string; rows?: { title?: string; panels?: { expr?: string[] }[] }[] };
+            try {
+                base = JSON.parse(await readFile(join(this.dashboardsDir, name), "utf-8")) as typeof base;
+            } catch {
+                continue;
+            }
+            if (typeof base.title !== "string") continue;
+            const stem = name.replace(/\.json$/, "");
+            for (const target of targets) {
+                const matcher = dashboardMatcherOf(target);
+                if (matcher === "") continue;
+                const file = `${stem}--${dashboardSlugOf(target)}.json`;
+                const suffix = [target.launch ?? "", target.worktree === null || target.worktree === undefined ? "" : basename(target.worktree)]
+                    .filter((s) => s !== "")
+                    .join(" @");
+                const variant = {
+                    ...base,
+                    title: `${base.title}${suffix === "" ? "" : ` · ${suffix}`}`,
+                    rows: (base.rows ?? []).map((row) => ({
+                        ...row,
+                        panels: (row.panels ?? []).map((panel) => ({
+                            ...panel,
+                            expr: (panel.expr ?? []).map((expr) => filterDashboardExpr(expr, matcher)),
+                        })),
+                    })),
+                };
+                await writeFile(join(this.dashboardsOutDir, file), `${JSON.stringify(variant, null, 2)}\n`, "utf-8");
+                written.add(file);
+            }
+        }
+        // 清掉上一轮的变体（实例下线 / 换端口后不该继续挂在 dashboards 里）
+        try {
+            for (const existing of await readdir(this.dashboardsOutDir)) {
+                if (existing.includes("--") && existing.endsWith(".json") && !written.has(existing)) {
+                    await rm(join(this.dashboardsOutDir, existing), { force: true });
+                }
+            }
+        } catch {
+            /* 清理失败不影响主流程 */
+        }
     }
 
     /** 把仓库里的 dashboard 定义拷进 rootDir —— VM 只读这个目录，源码改动下次启动生效 */
@@ -490,6 +579,7 @@ export class MetricsManager {
             await mkdir(this.rootDir, { recursive: true });
             const included = entries.filter((target) => this.known.get(target.port) === true);
             await writeFile(this.targetsFile, renderTargetsJson(included), "utf-8");
+            await this.writeInstanceDashboards(included);
             return this.persistStatus(await this.status());
         })();
 
