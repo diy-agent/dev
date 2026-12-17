@@ -43,4 +43,21 @@ describe('pruneCases', () => {
             'transport/b-old',
         ]);
     });
+
+    it('keepPerKind=0 时该分类全删', () => {
+        const root = mkdtempSync(join(tmpdir(), 'chaos-prune-zero-'));
+        writeCase(root, makeCase('transport', 'a', '2026-01-01T00:00:00.000Z'));
+        writeCase(root, makeCase('transport', 'b', '2026-02-01T00:00:00.000Z'));
+        writeCase(root, makeCase('stall-first', 'c', '2026-03-01T00:00:00.000Z'));
+
+        const deleted = pruneCases(root, { keepPerKind: 0 });
+
+        // 返回值按完整路径升序：stall-first/ < transport/
+        expect(deleted.map((path) => path.split('/').pop())).toEqual(['c.json', 'a.json', 'b.json']);
+        expect(listCases(root)).toEqual([]);
+    });
+
+    it('root 不存在时返回空数组而不是抛错', () => {
+        expect(pruneCases(join(tmpdir(), 'chaos-prune-no-such-root-xyz'), { keepPerKind: 0 })).toEqual([]);
+    });
 });

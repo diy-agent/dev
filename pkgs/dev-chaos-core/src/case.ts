@@ -121,7 +121,8 @@ export interface PruneOptions {
  * 返回被删文件的路径（升序）；root 不存在返回 [] —— 没采过就不该报错。
  */
 export function pruneCases(root: string, options: PruneOptions): string[] {
-    const keep = options.keepPerKind || 5;
+    // 直接取，不能写成 `|| 5`：`0` 是合法的「全删」语义，不是「没传」
+    const keep = options.keepPerKind;
     const deleted: string[] = [];
     let kinds: string[];
     try {
