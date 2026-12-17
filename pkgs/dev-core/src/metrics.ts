@@ -1,11 +1,11 @@
 // metrics.ts —— 本机指标库（VictoriaMetrics 单机）的生命周期 + 抓取目标管理。
 //
-// 为什么是 VictoriaMetrics（不是 Prometheus）：单二进制、自带 vmui、PromQL 兼容、
+// 为什么是 VictoriaMetrics（不是 Prometheus）：单二进制、PromQL 兼容、自带 vmui（已不用它：观察页自绘）、
 // 本地 dev 几十 MB 就够。dev 只做四件事，**不重造存储和 UI**：
 //   · ensureBinary：按平台下载 pinned release + checksum 校验，缓存到 build/metrics/bin
 //   · targets：从运行实例里挑出真正暴露 `/metrics` 的，写成 file_sd 的 targets.json
 //   · lifecycle：spawn / 优雅停止 / pid、端口、日志、数据目录都由这一层管
-//   · status：UI / CLI / agent 共用同一份结构化状态（含 vmui / API 链接）
+//   · status：UI / CLI / agent 共用同一份结构化状态（含 API 链接）
 //
 // 边界：
 //   · 只抓 127.0.0.1 上、已知端口的实例；不接受任意 URL
@@ -15,7 +15,7 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { closeSync, existsSync, openSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -64,7 +64,7 @@ export interface MetricsManagerOptions {
     readonly scrapeInterval?: string;
     /** 覆盖二进制路径（测试 / 已有安装） */
     readonly binPath?: string;
-    /** 预定义 dashboard 目录（含 index.js + *.json）；给了就在启动时拷进 rootDir/dashboards 并加 VM flag */
+    /** panel 定义目录（`diy2-overview.json`；自绘观测页读它——不再拷给 vmui） */
     readonly dashboardsDir?: string;
     readonly log?: (line: string) => void;
 }
@@ -156,15 +156,6 @@ export function dashboardMatcherOf(target: MetricsTargetInput): string {
 export function filterDashboardExpr(expr: string, matcher: string): string {
     if (matcher === "") return expr;
     return expr.replace(DASHBOARD_METRIC_RE, (name) => `${name}${matcher}`);
-}
-
-/** 过滤版 dashboard 的文件名 slug（每个抓取目标一份） */
-export function dashboardSlugOf(target: MetricsTargetInput): string {
-    const parts = [target.launch ?? "", target.worktree === null || target.worktree === undefined ? "" : basename(target.worktree), String(target.port)];
-    return parts
-        .join("-")
-        .replace(/[^a-zA-Z0-9_-]+/g, "-")
-        .replace(/^-+|-+$/g, "");
 }
 
 /** 从注册表记录推导抓取目标（CLI 用；UI 走 targetsOfSnapshot） */
@@ -333,76 +324,6 @@ export class MetricsManager {
         return join(this.rootDir, "data");
     }
 
-    private get dashboardsOutDir(): string {
-        return join(this.rootDir, "dashboards");
-    }
-
-    /**
-     * 每个抓取目标一份过滤版 dashboard（`<stem>--<slug>.json`）：
-     *
-     * vmui 的预定义 dashboard 没有变量/下拉，但 dashboards 页有「选哪份 dashboard」的选择器 ——
-     * 每实例一份（expr 统一带 `{app=…,launch=…,worktree=…}` 过滤），选一份就只看那个实例。
-     * 基准的那份（不滤）保留，给「全部实例对比」用。
-     */
-    private async writeInstanceDashboards(targets: readonly MetricsTargetInput[]): Promise<void> {
-        if (this.dashboardsDir === undefined || !existsSync(this.dashboardsDir)) return;
-        const templates = (await readdir(this.dashboardsDir)).filter((name) => name.endsWith(".json"));
-        const written = new Set<string>();
-        await mkdir(this.dashboardsOutDir, { recursive: true });
-        for (const name of templates) {
-            let base: { title?: string; rows?: { title?: string; panels?: { expr?: string[] }[] }[] };
-            try {
-                base = JSON.parse(await readFile(join(this.dashboardsDir, name), "utf-8")) as typeof base;
-            } catch {
-                continue;
-            }
-            if (typeof base.title !== "string") continue;
-            const stem = name.replace(/\.json$/, "");
-            for (const target of targets) {
-                const matcher = dashboardMatcherOf(target);
-                if (matcher === "") continue;
-                const file = `${stem}--${dashboardSlugOf(target)}.json`;
-                const suffix = [target.launch ?? "", target.worktree === null || target.worktree === undefined ? "" : basename(target.worktree)]
-                    .filter((s) => s !== "")
-                    .join(" @");
-                const variant = {
-                    ...base,
-                    title: `${base.title}${suffix === "" ? "" : ` · ${suffix}`}`,
-                    rows: (base.rows ?? []).map((row) => ({
-                        ...row,
-                        panels: (row.panels ?? []).map((panel) => ({
-                            ...panel,
-                            expr: (panel.expr ?? []).map((expr) => filterDashboardExpr(expr, matcher)),
-                        })),
-                    })),
-                };
-                await writeFile(join(this.dashboardsOutDir, file), `${JSON.stringify(variant, null, 2)}\n`, "utf-8");
-                written.add(file);
-            }
-        }
-        // 清掉上一轮的变体（实例下线 / 换端口后不该继续挂在 dashboards 里）
-        try {
-            for (const existing of await readdir(this.dashboardsOutDir)) {
-                if (existing.includes("--") && existing.endsWith(".json") && !written.has(existing)) {
-                    await rm(join(this.dashboardsOutDir, existing), { force: true });
-                }
-            }
-        } catch {
-            /* 清理失败不影响主流程 */
-        }
-    }
-
-    /** 把仓库里的 dashboard 定义拷进 rootDir —— VM 只读这个目录，源码改动下次启动生效 */
-    private async syncDashboards(): Promise<boolean> {
-        if (this.dashboardsDir === undefined || !existsSync(this.dashboardsDir)) return false;
-        await mkdir(this.dashboardsOutDir, { recursive: true });
-        const names = (await readdir(this.dashboardsDir)).filter((name) => name.endsWith(".js") || name.endsWith(".json"));
-        for (const name of names) {
-            await copyFile(join(this.dashboardsDir, name), join(this.dashboardsOutDir, name));
-        }
-        return names.length > 0;
-    }
-
     private get scrapeFile(): string {
         return join(this.rootDir, "scrape.yml");
     }
@@ -507,7 +428,6 @@ export class MetricsManager {
             pid: alive ? pid : null,
             version,
             baseUrl,
-            vmuiUrl: `${baseUrl}/vmui/`,
             apiUrl: `${baseUrl}/api/v1`,
             metricsUrl: `${baseUrl}/metrics`,
             dataDir: this.dataDir,
@@ -577,7 +497,6 @@ export class MetricsManager {
             await mkdir(this.rootDir, { recursive: true });
             const included = entries.filter((target) => this.known.get(target.port) === true);
             await writeFile(this.targetsFile, renderTargetsJson(included), "utf-8");
-            await this.writeInstanceDashboards(included);
             return this.persistStatus(await this.status());
         })();
 
@@ -677,8 +596,6 @@ export class MetricsManager {
         await mkdir(this.rootDir, { recursive: true });
         await writeFile(this.scrapeFile, renderScrapeConfig(this.targetsFile, this.scrapeInterval), "utf-8");
         if (!existsSync(this.targetsFile)) await writeFile(this.targetsFile, "[]\n", "utf-8");
-        const hasDashboards = await this.syncDashboards();
-
         let port = await this.readPort();
         if (!(await portFree(port))) port = await findFreePort(this.port0);
         await writeFile(this.portFile, String(port), "utf-8");
@@ -690,10 +607,9 @@ export class MetricsManager {
             `-retentionPeriod=${this.retention}`,
             "-promscrape.fileSDCheckInterval=5s",
             // 缺省 30s 的 latencyOffset 会让“查现在”落到 30s 前、刚采到的点反而查不到；
-            // 本机 dev 不需要等 scrape 延迟，设 0 让 agent / vmui 查 now 立刻有值。
+            // 本机 dev 不需要等 scrape 延迟，设 0 让 agent 查 now 立刻有值。
             "-search.latencyOffset=0s",
         ];
-        if (hasDashboards) args.push(`-vmui.customDashboardsPath=${this.dashboardsOutDir}`);
         this.log(`[metrics] 启动 VictoriaMetrics：${bin} ${args.join(" ")}`);
         const out = openSync(this.logFile, "a");
         let child: ChildProcess | undefined;
@@ -867,7 +783,7 @@ export class MetricsManager {
 
     /**
      * 自绘观测页的 panel 清单：读 `dashboardsDir/diy2-overview.json`，按抓取目标过滤（传 port 时）。
-     * （vmui 的预定义 dashboard 高度写死 500px、无布局编辑器，所以 dev-ui 自己画。）
+     * （dev-ui 自己画图：随便改高度/布局；不走 vmui 的预定义 dashboard）
      */
     async overviewPanels(port?: number): Promise<MetricsPanels> {
         if (this.dashboardsDir === undefined) return { title: "", panels: [] };

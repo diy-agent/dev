@@ -61,7 +61,7 @@ export interface DevClient {
         status(): Promise<MetricsStatus>;
         start(): Promise<MetricsStatus>;
         stop(): Promise<MetricsStatus>;
-        open(which: "vmui" | "api" | "metrics" | "log" | "data"): Promise<{ ok: boolean; reason: string }>;
+        open(which: "api" | "metrics" | "log" | "data"): Promise<{ ok: boolean; reason: string }>;
         /** 查 PromQL（自绘观测页的图） */
         query(input: MetricsQueryInput): Promise<unknown>;
         /** panel 清单（读 diy2-overview.json；传 port = 只看那个实例） */

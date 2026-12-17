@@ -234,7 +234,6 @@ export interface MetricsStatus {
     readonly pid: number | null;
     readonly version: string | null;
     readonly baseUrl: string;
-    readonly vmuiUrl: string;
     readonly apiUrl: string;
     /** VM 自己的 `/metrics`（不是应用的） */
     readonly metricsUrl: string;

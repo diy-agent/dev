@@ -4,7 +4,7 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
 
 | 页签 | 看什么 | 数据源 |
 |---|---|---|
-| **指标** | 本机指标库（VictoriaMetrics）状态 / 抓取目标 / 一键打开 vmui 的「diy2 性能总览」 | VictoriaMetrics（`127.0.0.1:8428`） |
+| **指标** | 本机指标库（VictoriaMetrics）状态 / 抓取目标 / 12 块自绘折线图（可调时间范围·实例·列数·高度） | VictoriaMetrics（`127.0.0.1:8428`） |
 | **调用链** | 本机调用链库（Jaeger v2）状态 / 打开 Jaeger UI / OTLP 地址 / 给 agent 的 curl | Jaeger v2（`127.0.0.1:16686`） |
 
 两者都随 dev 启动自动拉起（`DIY_DEV_TRACES=0` / `DIY_DEV_METRICS=0` 可关），详单见
@@ -12,12 +12,9 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
 
 ## 指标（VictoriaMetrics）
 
-- **自绘图表面板**：观测→指标页自带 12 块 Recharts 折线图（避开 vmui 预定义 dashboard 写死的 500px 高），
-  顶上可选 时间范围 / 实例（全部或单个抓取目标）/ 列数 / 高度。
-- **打开 dashboard**：指标页「diy2 性能总览」按钮 → `http://127.0.0.1:8428/vmui/#/dashboards`，
-  缺省就是 `diy2-overview.json`（事件循环 lag / 卡顿 / CPU ratio / HTTP & RPC p99 / DB size）。
-- **看单个实例**：抓取目标表里「查这个实例」→ 带 `{instance="127.0.0.1:<端口>"}` 的查询链接。
-- **CLI**：`./sha.sh metrics status --json` / `query '<PromQL>'` / `open`。
+- **自绘图表面板**：观测→指标页自带 12 块 Recharts 折线图（panel 定义：`pkgs/dev-core/dashboards/diy2-overview.json`），
+  顶上可选 时间范围（5m–6h）/ 实例（全部或单个抓取目标）/ 列数 / 高度（100–240px）；每 10s 刷新。
+- **CLI**：`./sha.sh metrics status --json` / `query '<PromQL>'`。
 - 没有 `/metrics` 的实例不会进抓取目标（目标表里标红并给原因）。
 
 ## 调用链（Jaeger v2）
@@ -32,7 +29,7 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
 
 ## 怎么看「卡顿」
 
-1. 指标页打开「diy2 性能总览」，先看 **事件循环 lag 峰值 / p99** 与 **卡顿 Windows**。
+1. 观测→指标页先看 **事件循环 lag 峰值 / p99** 与 **卡顿 Windows**（选实例可以只看那一台）。
 2. 要定位某一次慢：看 **HTTP / RPC p99** 的 route 维度，再到 Jaeger 里按时间点 (或 jsonl 里
    `slow` 日志) 找那一条 trace。`diy2` 日志里的 `[diy2:slow]` 行会直接写调用名与耗时。
 3. 前端卡顿/崩溃走 Bugsink（dev 也在管；`docs/bugsink.md`）。

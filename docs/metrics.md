@@ -1,22 +1,19 @@
 # 本机指标库（VictoriaMetrics）
 
-dev 管一个本地 VictoriaMetrics 单机实例：**dev 启动后自动拉起**，抓取本机在跑实例的 `GET /metrics`，提供 vmui 查询界面和 Prometheus 兼容 API。它不是产品的一部分，只是开发/排查工具。
+dev 管一个本地 VictoriaMetrics 单机实例：**dev 启动后自动拉起**，抓取本机在跑实例的 `GET /metrics`，提供 Prometheus 兼容 API。它不是产品的一部分，只是开发/排查工具（UI 是 dev 观测页里的自绘图表，见 `docs/observability.md`；不再用 VM 自带的 vmui 页面）。
 
 ## 入口
 
 | 入口 | 说明 |
 |---|---|
-| dev 启动器「观测 → 指标」页 | 默认在跑；手动停止/重启 / 打开 vmui / 「diy2 性能总览」dashboard / VM 自身 `/metrics` / 日志 / 数据目录 / 抓取目标 / agent 配置（速查见 `docs/observability.md`） |
+| dev 启动器「观测 → 指标」页 | 默认在跑；手动停止/重启 / 自绘图表面板（时间范围·实例·列数·高度）/ VM 自身 `/metrics` / 日志 / 数据目录 / 抓取目标 / agent 配置（速查见 `docs/observability.md`） |
 | `./sha.sh link` | 把 `dev` bin link 到全局；之后任意目录 `dev` 启动（自动拉起 VM） |
 | `./sha.sh metrics status [--json]` | 状态 + 目标；`--json` 给 agent / 脚本 |
 | `./sha.sh metrics targets` | 只列抓取目标 |
-| `./sha.sh metrics open` | 打开 vmui |
 | `./sha.sh metrics query '<PromQL>'` | 即时查询；区间用 `--start=... --end=... --step=15s` |
-| `./sha.sh metrics url` | 只打印 vmui URL |
 
 默认地址：
 
-- vmui：<http://127.0.0.1:8428/vmui/>
 - API：`http://127.0.0.1:8428/api/v1`
 - VM 自身指标：`http://127.0.0.1:8428/metrics`
 
@@ -67,7 +64,7 @@ PROM_MCP_PROMETHEUS_BACKEND_TYPE=victoriametrics \
 prometheus-mcp --mcp.transport=http
 ```
 
-dev 的「监控」页会展示同一串环境变量，可直接复制。
+dev 的「观测」页会展示同一串环境变量，可直接复制。
 
 ## 为什么有这些 flag
 
@@ -86,6 +83,6 @@ dev 的「监控」页会展示同一串环境变量，可直接复制。
 
 ## 边界
 
-- dev 启动即自动拉起 VM；关掉 dev 后 VM 仍在跑（agent 还能查）。要停只能在「监控」页点停止（没有 CLI stop）；手动重启 dev 会复用同一个 VM。
+- dev 启动即自动拉起 VM；关掉 dev 后 VM 仍在跑（agent 还能查）。要停只能在「观测」页点停止（没有 CLI stop）；手动重启 dev 会复用同一个 VM。
 - 不存任何用户数据；指标名 / 标签由应用自己控制，避免 roomId / botId 这类高基数标签。
 - 生产实例（`~/.diy2`）只有在重启到带 `/metrics` 的构建后才会被抓取；旧进程不会被 dev 改动。

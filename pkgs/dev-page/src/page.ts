@@ -57,7 +57,7 @@ export const REPO_ROOT = repoRootOf();
  */
 const metricsManager = new MetricsManager({
     rootDir: join(REPO_ROOT, "build", "metrics"),
-    // 预定义 dashboard 随仓库走（dev-core/dashboards），启动时拷进 build/metrics
+    // panel 定义（diy2-overview.json）—— 自绘观测页读它；不再拷给 vmui
     dashboardsDir: join(REPO_ROOT, "pkgs", "dev-core", "dashboards"),
     log: (line) => console.log(line),
 });
@@ -329,7 +329,7 @@ if (process.env["VITEST"] === undefined && process.env["DIY_DEV_METRICS"] !== "0
             .start()
             .then(async (status) => {
                 await metricsManager.syncTargets(targetsOfSnapshot(snapshot()));
-                console.log(`[metrics] 已自动启动：${status.vmuiUrl}`);
+                console.log(`[metrics] 已自动启动：${status.baseUrl}`);
             })
             .catch((error: unknown) => {
                 console.warn(
@@ -414,7 +414,7 @@ export const page: PageContribution = {
             if (which === "log") return openPath(status.logFile, "finder");
             if (which === "metrics") return openPath(status.metricsUrl, "finder");
             if (which === "api") return openPath(status.apiUrl, "finder");
-            return openPath(status.vmuiUrl, "finder");
+            return openPath(status.metricsUrl, "finder");
         },
         // 自绘观测页用：PromQL 区间查询 + panel 清单（按实例过滤）
         [METRICS_METHODS.query]: (args) => metricsManager.query(args as Parameters<MetricsManager["query"]>[0]),

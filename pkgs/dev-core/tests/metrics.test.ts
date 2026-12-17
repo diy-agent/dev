@@ -4,7 +4,6 @@ import {
     MetricsManager,
     checksumOf,
     dashboardMatcherOf,
-    dashboardSlugOf,
     filterDashboardExpr,
     renderScrapeConfig,
     restartDelayMs,
@@ -177,9 +176,6 @@ describe("dashboard 实例过滤（每实例一份过滤版 dashboard）", () =>
         expect(filterDashboardExpr("diy2_event_loop_cpu_ratio", "")).toBe("diy2_event_loop_cpu_ratio");
     });
 
-    it("slug 用 launch-worktree-port，非法字符归一", () => {
-        expect(dashboardSlugOf(target())).toBe("lab-x-58354");
-    });
 });
 
 describe("overviewPanels（自绘观测页的 panel 清单）", () => {
