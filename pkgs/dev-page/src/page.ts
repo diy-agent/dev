@@ -12,7 +12,6 @@ import { join, resolve } from "node:path";
 import { repoRootOf } from "@diy-agent/dev-core";
 import type { PageContribution } from "./types.js";
 import { refMethods } from "./ref-page.js";
-import { trafficCall } from "./traffic-page.js";
 import {
     BugsinkManager,
     BUGSINK_METHODS,
@@ -21,6 +20,8 @@ import {
     DEV_METHODS,
     METRICS_METHODS,
     MetricsManager,
+    TRACES_METHODS,
+    TracesManager,
     defaultBugsinkInstallDir,
     buildSnapshot,
     targetsOfSnapshot,
@@ -36,7 +37,9 @@ import {
     matchRecord,
     memoryOf,
     openPath,
+    readOtlpEndpointSync,
     readRecords,
+    setOtelEndpointProvider,
     registryDir,
     type AppSpec,
     type DevSnapshot,
@@ -72,6 +75,18 @@ const bugsinkManager = new BugsinkManager({
     installDir: defaultBugsinkInstallDir(),
     log: (line) => console.log(line),
 });
+
+/**
+ * 本机调用链库（Jaeger v2）：生命周期由 dev 管，数据在本仓 `build/traces/`。
+ *
+ * 原来只建在 `apps/dev/main.ts`（Electron 壳才起）；现在与 metrics / bugsink 同一个口径挪进本页：
+ * `dev web` 形态也自动拉起，UI / CLI / agent 共用同一份 status。
+ */
+const tracesRoot = join(REPO_ROOT, "build", "traces");
+const tracesManager = new TracesManager({ rootDir: tracesRoot, log: (line) => console.log(line) });
+
+/** launchEnv 同步读 OTLP 端点（不能 await）：没起 Jaeger 就不注入任何 OTEL_* */
+setOtelEndpointProvider(() => readOtlpEndpointSync(tracesRoot));
 
 /** 静态发现的结果（每次 snapshot 都重扫：新加 app.yaml / 新开 worktree 立刻出现） */
 interface Discovery {
@@ -345,6 +360,24 @@ if (process.env["VITEST"] === undefined && process.env["DIY_DEV_BUGSINK"] !== "0
     }, 1200);
 }
 
+/**
+ * dev 启动即采集：本机调用链库（Jaeger v2）默认跟 dev 一起起来。
+ * 延后 1.5s：先让窗口/页面起来；首次下载 68MB 在后台。`DIY_DEV_TRACES=0` 可关。
+ */
+if (process.env["VITEST"] === undefined && process.env["DIY_DEV_TRACES"] !== "0") {
+    setTimeout(() => {
+        void tracesManager
+            .start()
+            .then((status) => console.log(`[traces] 已自动启动：${status.uiUrl}（OTLP ${status.otlpHttpUrl}）`))
+            .catch((error: unknown) => {
+                console.warn(
+                    "[traces] 自动启动失败（./sha.sh traces start 可手动重试）：",
+                    error instanceof Error ? error.message : String(error),
+                );
+            });
+    }, 1500);
+}
+
 /** 主进程页面插件（workbench 的 `pages` 形状） */
 export const page: PageContribution = {
     id: "dev",
@@ -365,8 +398,6 @@ export const page: PageContribution = {
             return { ok: true, reason: "日志已清空" };
         },
         [DEV_METHODS.revealCdp]: (args) => revealCdp(args as LaunchRef),
-        /** devtools 插件代理（##518）：把插件要的方法名透传给目标实例的 rpc 端口 */
-        trafficCall: (args) => trafficCall(args as Parameters<typeof trafficCall>[0]),
         // ── 本机指标库（VictoriaMetrics）────────────────────────────────
         [METRICS_METHODS.status]: () => metricsManager.status(),
         [METRICS_METHODS.start]: async () => {
@@ -384,6 +415,22 @@ export const page: PageContribution = {
             if (which === "metrics") return openPath(status.metricsUrl, "finder");
             if (which === "api") return openPath(status.apiUrl, "finder");
             return openPath(status.vmuiUrl, "finder");
+        },
+        // ── 本机调用链库（Jaeger v2）─────────────────────────────
+        [TRACES_METHODS.status]: () => tracesManager.status(),
+        [TRACES_METHODS.start]: async () => {
+            // 用户点「启动」= 显式意图：清掉「人工按停」
+            await tracesManager.start({ explicit: true });
+            return tracesManager.status();
+        },
+        [TRACES_METHODS.stop]: async () => tracesManager.stop(),
+        [TRACES_METHODS.open]: async (args) => {
+            const which = (args as { which?: unknown } | undefined)?.which;
+            const status = await tracesManager.status();
+            if (which === "data") return openPath(status.dataDir, "finder");
+            if (which === "log") return openPath(status.logFile, "finder");
+            if (which === "otlp") return openPath(status.otlpHttpUrl, "finder");
+            return openPath(status.uiUrl, "finder");
         },
         // ── 本机崩溃收集（Bugsink）───────────────────────────────
         [BUGSINK_METHODS.status]: () => bugsinkManager.status(),

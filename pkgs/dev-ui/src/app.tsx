@@ -24,7 +24,6 @@ import type { SnapshotStore } from "./store.js";
 import type { SlotRegistry } from "./slots.js";
 import { FilesPane } from "./files.js";
 import { RefPane } from "./ref.js";
-import { TrafficPanel } from "./devtools.js";
 import { notify as toast, selectExternal, selectLaunch, selectWorktree, selection as selectionStore } from "./selection.js";
 
 export interface UiContext {
@@ -540,11 +539,9 @@ function LogCard(props: { ctx: UiContext }) {
 
 function LaunchDetail(props: { ctx: UiContext; launch: LaunchStatus }) {
     const { launch, ctx } = props;
-    const [tab, setTab] = useState<"info" | "files" | "ref" | "traffic">("info");
+    const [tab, setTab] = useState<"info" | "files" | "ref">("info");
     const runtime = launch.runtime;
-    /** 可观测 = 这个实例此刻有 rpc 端口（没有端口就没有流量面可看） */
-    const observablePort = typeof runtime?.port === "number" && runtime.port > 0 ? runtime.port : null;
-    const tabBtn = (id: "info" | "files" | "ref" | "traffic", label: string) => (
+    const tabBtn = (id: "info" | "files" | "ref", label: string) => (
         <button
             key={id}
             type="button"
@@ -561,7 +558,6 @@ function LaunchDetail(props: { ctx: UiContext; launch: LaunchStatus }) {
             {tabBtn("info", "详情")}
             {tabBtn("files", "文件")}
             {tabBtn("ref", "外部仓库")}
-            {observablePort === null ? null : tabBtn("traffic", "请求")}
             <span className="ml-auto truncate text-[10px] text-on-surface-variant">{launch.worktree}</span>
         </div>
     );
@@ -581,16 +577,6 @@ function LaunchDetail(props: { ctx: UiContext; launch: LaunchStatus }) {
                 {tabs}
                 <div className="min-h-0 flex-1">
                     <RefPane worktree={launch.worktree} client={ctx.client} />
-                </div>
-            </div>
-        );
-    }
-    if (tab === "traffic" && observablePort !== null) {
-        return (
-            <div className="flex h-full min-h-0 flex-col p-2">
-                {tabs}
-                <div className="min-h-0 flex-1">
-                    <TrafficPanel ctx={ctx} port={observablePort} />
                 </div>
             </div>
         );
@@ -759,42 +745,8 @@ function WorktreeDetail(props: { ctx: UiContext; path: string }) {
 
 function ExternalDetail(props: { ctx: UiContext; item: ExternalInstance }) {
     const { item } = props;
-    const [tab, setTab] = useState<"info" | "traffic">("info");
-    // 外部实例同样能观测：有 rpc 端口就多一个「请求」页签（用户口径：可观测项挂在实例上，不另造入口）
-    const observablePort = typeof item.port === "number" && item.port > 0 ? item.port : null;
-    const tabs = (
-        <div className="mb-2 flex items-center gap-1 border-b border-outline">
-            {(["info", "traffic"] as const).map((id) =>
-                id === "traffic" && observablePort === null ? null : (
-                    <button
-                        key={id}
-                        type="button"
-                        onClick={() => setTab(id)}
-                        className={`border-b-2 px-3 py-1 text-[11px] ${
-                            tab === id ? "border-primary text-on-surface" : "border-transparent text-on-surface-variant hover:text-on-surface"
-                        }`}
-                    >
-                        {id === "info" ? "概况" : "请求"}
-                    </button>
-                ),
-            )}
-        </div>
-    );
-
-    if (tab === "traffic" && observablePort !== null) {
-        return (
-            <div className="flex h-full min-h-0 flex-col p-2">
-                {tabs}
-                <div className="min-h-0 flex-1">
-                    <TrafficPanel ctx={props.ctx} port={observablePort} />
-                </div>
-            </div>
-        );
-    }
-
     return (
         <div className="flex h-full flex-col gap-2 overflow-auto p-2">
-            {tabs}
             <div className="flex items-baseline gap-2">
                 <h1 className="text-[14px] font-medium">{item.app ?? "未知 app"}</h1>
                 {item.production ? <span className="text-[11px] text-error">真生产（只读，不提供停止）</span> : <span className="text-[11px] text-on-surface-variant">外部实例</span>}

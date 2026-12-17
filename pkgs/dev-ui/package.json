@@ -21,7 +21,6 @@
         "@diy-agent/dev-core": "file:../dev-core",
         "@diy-agent/dev-fs": "file:../dev-fs",
         "@diy-agent/dev-server": "file:../dev-server",
-        "@diy-agent/devtools-traffic": "file:../../../diy/pkgs.ts/ui/devtools-traffic",
         "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
         "@diy-agent/ui-shadcn": "file:../../../diy/pkgs.ts/ui/shadcn",
         "@diy-agent/workbench-shell": "file:../../../diy/pkgs.ts/ui/workbench-shell",

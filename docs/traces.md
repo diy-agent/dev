@@ -14,7 +14,8 @@ dev 管一个本地 Jaeger v2 单机实例：**dev 启动后自动拉起**，接
 
 | 入口 | 说明 |
 |---|---|
-| dev 启动器（自动拉起） | 见 `apps/dev/main.ts`：起窗口后 1.5s 调 `TracesManager.start()`；`DIY_DEV_TRACES=0` 可关 |
+| dev 启动器「观测 → 调用链」页 | 状态 / 启停 / 打开 Jaeger UI / OTLP 地址；速查见 `docs/observability.md` |
+| 自动拉起 | `pkgs/dev-page/src/page.ts`（与 metrics / bugsink 同口径，`dev web` 形态也自动拉）：延后 1.5s 调 `TracesManager.start()`；`DIY_DEV_TRACES=0` 可关 |
 | `./sha.sh traces status [--json]` | 状态（running / pid / UI / OTLP 端口 / 自愈）；`--json` 给 agent |
 | `./sha.sh traces start` / `stop` | 手动干预（`stop` 之后自动拉起不会违背你） |
 | `./sha.sh traces open` | 打开 Jaeger UI |

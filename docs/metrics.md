@@ -6,7 +6,7 @@ dev 管一个本地 VictoriaMetrics 单机实例：**dev 启动后自动拉起**
 
 | 入口 | 说明 |
 |---|---|
-| dev 启动器「监控」页 | 默认在跑；手动停止/重启 / vmui / VM 自身 `/metrics` / 日志 / 数据目录 / 抓取目标 / agent 配置 |
+| dev 启动器「观测 → 指标」页 | 默认在跑；手动停止/重启 / 打开 vmui / 「diy2 性能总览」dashboard / VM 自身 `/metrics` / 日志 / 数据目录 / 抓取目标 / agent 配置（速查见 `docs/observability.md`） |
 | `./sha.sh link` | 把 `dev` bin link 到全局；之后任意目录 `dev` 启动（自动拉起 VM） |
 | `./sha.sh metrics status [--json]` | 状态 + 目标；`--json` 给 agent / 脚本 |
 | `./sha.sh metrics targets` | 只列抓取目标 |

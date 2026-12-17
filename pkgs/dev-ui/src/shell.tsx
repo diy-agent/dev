@@ -33,8 +33,9 @@ import { Bell, FolderTree, Gauge } from "lucide-react";
 
 import { App, LaunchList, useStoreSlice, type UiContext } from "./app.js";
 import { MetricsPage } from "./metrics.js";
+import { TracesPage } from "./traces.js";
 import { FilesViewPage } from "./worktrees.js";
-import { clearNotices, notices, selectWorktree, selection as selectionStore } from "./selection.js";
+import { clearNotices, notices, notify, selectWorktree, selection as selectionStore } from "./selection.js";
 
 // ── 页模板 ────────────────────────────────────────────────────────────────────
 
@@ -45,10 +46,13 @@ import { clearNotices, notices, selectWorktree, selection as selectionStore } fr
  * |---|---|---|
  * | `applications` | center | 选中项的详情（launch / worktree / 外部实例），随导航选中而变 |
  * | `side` | right | 文件树 + 预览（导航里的「文件」） |
- * | `metrics` | bottom | 本机指标（VictoriaMetrics 状态与查询），缺省收起 |
+ * | `metrics` | bottom | 观测（两个 tab：指标 = VictoriaMetrics；调用链 = Jaeger） |
  *
- * 右侧只有一块：`definePage` 要求一个槽位一个区域，而「文件」与「监控」本来是两页 ——
+ * 右侧只有一块：`definePage` 要求一个槽位一个区域，而「文件」与「观测」本来是两页 ——
  * 现在它们是**不同区域**（右 / 下），各自可收起，不争同一个槽位。
+ *
+ * 「观测」区域 id 仍叫 `metrics`（概念 id，持久化的 tab / 尺寸按它存）；title 叫「观测」——
+ * 底下两个 tab：指标（MetricsPage）+ 调用链（TracesPage）。缺省展开：以前没人知道去哪看。
  */
 const page: PageDef = definePage({
     type: "dev",
@@ -56,7 +60,7 @@ const page: PageDef = definePage({
     center: area("applications", { slot: "center", title: "应用", size: "fr", min: 420, modes: ["tab"] }),
     sides: [
         area("side", { slot: "right", title: "文件", size: 420, min: 280, initial: "collapsed" }),
-        area("metrics", { slot: "bottom", title: "监控", size: 260, min: 140, initial: "collapsed" }),
+        area("metrics", { slot: "bottom", title: "观测", size: 260, min: 140, initial: "open" }),
     ],
 });
 
@@ -68,7 +72,7 @@ const page: PageDef = definePage({
  */
 const AREA_SLOTS = [
     { id: "side", title: "文件" },
-    { id: "metrics", title: "监控" },
+    { id: "metrics", title: "观测" },
 ] as const;
 
 // ── 壳 ────────────────────────────────────────────────────────────────────────
@@ -97,17 +101,23 @@ export function Shell(props: { ctx: UiContext }) {
             }),
             defineView({
                 id: "metrics",
-                title: "监控",
+                title: "指标",
                 placement: { dev: { area: "metrics" } },
-                render: () => <MetricsPage ctx={ctx} notify={() => undefined} />,
+                render: () => <MetricsPage ctx={ctx} notify={notify} />,
+            }),
+            defineView({
+                id: "traces",
+                title: "调用链",
+                placement: { dev: { area: "metrics" } },
+                render: () => <TracesPage ctx={ctx} notify={notify} />,
             }),
         ],
         [ctx],
     );
 
-    // 第三个参数是「运行时打开的视图怎么装配」：dev 没有运行时视图（详情是静态视图），
-    // 于是退化成第一个 view（模型要求这里必须给一个装配器）
-    const api = usePageWorkbench(page, views, () => views[0]!);
+    // 第三个参数是 storage（缺省 localStorage）—— workbench-shell 改签名后旧的第 3 个
+    // 「视图装配器」实参已被删（dev 的视图全是静态的，没有运行时视图）
+    const api = usePageWorkbench(page, views);
 
     // 选中态变了，标题栏中间那颗字要跟着变
     const selected = useStoreSlice(selectionStore, (s) => s);
@@ -213,7 +223,7 @@ function shortcutsContribution(api: ReturnType<typeof usePageWorkbench>): Window
             },
             {
                 id: "metrics",
-                label: "监控",
+                label: "观测",
                 glyph: <Gauge size={13} />,
                 on: api.isOpen("metrics"),
                 onClick: toggle("metrics"),

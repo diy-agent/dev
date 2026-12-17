@@ -20,6 +20,15 @@ function vmuiQueryUrl(status: MetricsStatus, expr: string): string {
     return `${status.vmuiUrl}#/?${params.toString()}`;
 }
 
+/**
+ * vmui 的预定义 dashboard 页（`#/dashboards`）：dashboards 页缺省选中第 0 份，
+ * 而现在只有一份 `diy2-overview.json`（dev-core/dashboards）——不用再让人在 vmui 里找。
+ */
+function vmuiDashboardUrl(status: MetricsStatus, range = "30m"): string {
+    const params = new URLSearchParams({ "g0.range_input": range });
+    return `${status.vmuiUrl}#/dashboards?${params.toString()}`;
+}
+
 export function MetricsPage(props: { ctx: UiContext; notify: (text: string) => void }) {
     const { ctx } = props;
     const [status, setStatus] = useState<MetricsStatus | null>(null);
@@ -130,6 +139,19 @@ export function MetricsPage(props: { ctx: UiContext; notify: (text: string) => v
                 </button>
                 <button type="button" className={BTN} onClick={() => void open("vmui")}>
                     打开 vmui
+                </button>
+                <button
+                    type="button"
+                    className={BTN}
+                    onClick={() =>
+                        void ctx.client
+                            .openUrl(vmuiDashboardUrl(status))
+                            .then((res) =>
+                                props.notify(res.ok ? "已打开 vmui（diy2 性能总览）" : `打开失败：${res.reason}`),
+                            )
+                    }
+                >
+                    diy2 性能总览
                 </button>
                 <button type="button" className={BTN} onClick={() => void open("metrics")}>
                     VM /metrics
