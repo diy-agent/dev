@@ -246,7 +246,10 @@ web() {
 _ensure_web_build() {
   local d; d="$(_build_dir)"
   run npx tsc -p tsconfig.build.json
-  [ -f "$d/renderer/index.html" ] || { _build_deps; _build_renderer; }
+  # 每次都重打依赖包 lib + 界面 + server：只在缺 index.html 时打的话，改完 UI 再 `dev web`
+  # 看到的还是旧产物（实测：改完观测页后不生效）。这一步才几秒，不值得省。
+  _build_deps
+  _build_renderer
   _build_server
 }
 

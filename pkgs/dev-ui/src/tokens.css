@@ -1,0 +1,42 @@
+/*
+ * tokens.css —— dev 的 M3 令牌（light-dark 一套，脱胎于已删的 `diy/pkgs.ts/ui/design`）。
+ *
+ * 为什么留在 dev 仓：`ui/design` 被主仓 #73 删了，而 dev-ui 的 index.css 还按相对路径
+ * `@import` 它的 gen/sys-color.css 与 diy/tailwind.css —— tailwind 构建因此断掉。
+ * dev 只用这几个 `--md-sys-color-*`（见 index.css 的 @theme inline 映射）与两个字体变量，
+ * 索性把色板自己收一份，不再依赖主仓的 design 包。
+ */
+
+:root {
+    color-scheme: light dark;
+    --md-sys-color-background: light-dark(#faf8ff, #121318);
+    --md-sys-color-error: light-dark(#ba1a1a, #ffb4ab);
+    --md-sys-color-error-container: light-dark(#ffdad6, #93000a);
+    --md-sys-color-inverse-on-surface: light-dark(#f1f0f7, #2f3036);
+    --md-sys-color-inverse-primary: light-dark(#b0c6ff, #465d91);
+    --md-sys-color-inverse-surface: light-dark(#2f3036, #e2e2e9);
+    --md-sys-color-on-background: light-dark(#1a1b20, #e2e2e9);
+    --md-sys-color-on-error: light-dark(#ffffff, #690005);
+    --md-sys-color-on-error-container: light-dark(#93000a, #ffdad6);
+    --md-sys-color-on-primary: light-dark(#ffffff, #142e60);
+    --md-sys-color-on-primary-container: light-dark(#2e4578, #d9e2ff);
+    --md-sys-color-on-surface: light-dark(#1a1b20, #e2e2e9);
+    --md-sys-color-on-surface-variant: light-dark(#44464f, #c5c6d0);
+    --md-sys-color-outline: light-dark(#757780, #8f9099);
+    --md-sys-color-outline-variant: light-dark(#c5c6d0, #44464f);
+    --md-sys-color-primary: light-dark(#465d91, #b0c6ff);
+    --md-sys-color-primary-container: light-dark(#d9e2ff, #2e4578);
+    --md-sys-color-secondary: light-dark(#575e71, #c0c6dc);
+    --md-sys-color-surface: light-dark(#faf8ff, #121318);
+    --md-sys-color-surface-bright: light-dark(#faf8ff, #38393f);
+    --md-sys-color-surface-container: light-dark(#eeedf4, #1e1f25);
+    --md-sys-color-surface-container-high: light-dark(#e8e7ef, #282a2f);
+    --md-sys-color-surface-container-highest: light-dark(#e2e2e9, #33353a);
+    --md-sys-color-surface-container-low: light-dark(#f4f3fa, #1a1b20);
+    --md-sys-color-surface-container-lowest: light-dark(#ffffff, #0c0e13);
+    --md-sys-color-surface-dim: light-dark(#dad9e0, #121318);
+    --md-sys-color-surface-variant: light-dark(#e1e2ec, #44464f);
+
+    --md-ref-typeface-plain: Roboto Flex, Roboto, Noto Sans, system-ui, sans-serif;
+    --diy-font-body: 11px;
+}

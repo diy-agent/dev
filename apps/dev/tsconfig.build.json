@@ -13,5 +13,8 @@
     "jsx": "react-jsx",
     "jsxImportSource": "react"
   },
-  "include": ["index.ts", "title.ts", "main.ts", "server.ts", "preload.ts", "css.d.ts"]
+  // web 形态（server + renderer）：`main.ts` / `preload.ts` / `index.ts`（Electron 壳）依赖的
+  // @diy-agent/workbench / @diy-agent/remote / @diy-agent/rpc/electron 已被主仓 #73 删，
+  // 不再进这里的 typecheck（壳的迁移/去留另议；`dev web` 用不到它们）。
+  "include": ["title.ts", "server.ts", "renderer.ts", "css.d.ts"]
 }

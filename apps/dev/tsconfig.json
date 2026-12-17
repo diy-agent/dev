@@ -2,7 +2,12 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // renderer.ts 进 include 后要能解 .tsx（与 tsconfig.build.json 一致）
+    "jsx": "react-jsx",
+    "jsxImportSource": "react"
   },
-  "include": ["index.ts", "title.ts", "main.ts", "preload.ts"]
+  // 只查 web 形态能跑的部分：Electron 壳（main.ts / preload.ts / index.ts）依赖的包
+  // 已被主仓 #73 删（workbench / remote / rpc-electron），进 include 只会把 check 写红。
+  "include": ["title.ts", "server.ts", "renderer.ts", "css.d.ts"]
 }

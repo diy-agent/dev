@@ -2,7 +2,7 @@
  * index.css —— dev 的 React 原型样式入口（##518 试点）
  *
  * 三层：
- *   1. **M3 令牌**：直接吃 diy 仓的 design 包（seed 生成物），@material/web 与 tailwind 共用；
+ *   1. **M3 令牌**：本包的 tokens.css（脱胎于已删的 diy design 包），@material/web 与 tailwind 共用；
  *   2. **tailwind v4**：只用它的工具类做布局/间距；颜色一律走 `--md-sys-color-*` 的语义类；
  *   3. 极少量本地规则（滚动条、密度）。
  *
@@ -10,8 +10,7 @@
  */
 @import "tailwindcss";
 
-@import "../../../../diy/pkgs.ts/ui/design/src/index.css";
-@import "../../../../diy/pkgs.ts/ui/design/src/diy/tailwind.css";
+@import "./tokens.css";
 
 /* 工作台壳的样式与骨架（##531）：`@diy-agent/workbench-shell` 的 theme.css 是**纯 CSS**
    （只有 .wb-* 类，不用 tailwind 工具类），所以直接 @import 即可，不需要 @source 扫它。 */
@@ -32,6 +31,8 @@
     --color-primary-container: var(--md-sys-color-primary-container);
     --color-on-primary-container: var(--md-sys-color-on-primary-container);
     --color-error: var(--md-sys-color-error);
+    /* success 以前没在任何地方定义（`text-success` 静默不生效）；顺手补上 */
+    --color-success: light-dark(#146c2e, #6dd58c);
 }
 
 html,
