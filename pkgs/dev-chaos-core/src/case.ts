@@ -9,7 +9,7 @@
 // （transport / stall-first / stall-stream / overflow / status / empty / ok），这样
 // 「按分类重放」就是按目录挑。
 
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import type { FaultSpec } from './spec';
@@ -109,4 +109,42 @@ export function listCases(root: string): { kind: string; name: string; path: str
         }
     }
     return out.sort((a, b) => `${a.kind}/${a.name}`.localeCompare(`${b.kind}/${b.name}`));
+}
+
+export interface PruneOptions {
+    /** 每个分类保留最新多少条（按 `at` 降序，`0` = 该分类全删） */
+    readonly keepPerKind: number;
+}
+
+/**
+ * 清理 case 目录：每个 kind 按 `at` 降序保留最新 `keepPerKind` 条，其余删除。
+ * 返回被删文件的路径（升序）；root 不存在返回 [] —— 没采过就不该报错。
+ */
+export function pruneCases(root: string, options: PruneOptions): string[] {
+    // 直接取，不能写成 `|| 5`：`0` 是合法的「全删」语义，不是「没传」
+    const keep = options.keepPerKind;
+    const deleted: string[] = [];
+    let kinds: string[];
+    try {
+        kinds = readdirSync(root, { withFileTypes: true })
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => entry.name);
+    } catch {
+        return [];
+    }
+    for (const kind of kinds) {
+        const dir = join(root, kind);
+        const entries = readdirSync(dir)
+            .filter((file) => file.endsWith('.json'))
+            .map((file) => {
+                const path = join(dir, file);
+                return { path, at: readCase(path).at };
+            })
+            .sort((a, b) => b.at.localeCompare(a.at));
+        for (const entry of entries.slice(keep)) {
+            unlinkSync(entry.path);
+            deleted.push(entry.path);
+        }
+    }
+    return deleted.sort();
 }

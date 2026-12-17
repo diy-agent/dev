@@ -5,12 +5,14 @@ export { startReplay, type ReplayOptions, type RunningReplay } from './replay';
 export {
     classify,
     listCases,
+    pruneCases,
     readCase,
     writeCase,
     casePath,
     type CaseKind,
     type CaseResponse,
     type ChaosCase,
+    type PruneOptions,
 } from './case';
 export {
     describeFaults,
