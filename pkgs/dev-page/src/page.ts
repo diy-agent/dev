@@ -416,6 +416,11 @@ export const page: PageContribution = {
             if (which === "api") return openPath(status.apiUrl, "finder");
             return openPath(status.vmuiUrl, "finder");
         },
+        // 自绘观测页用：PromQL 区间查询 + panel 清单（按实例过滤）
+        [METRICS_METHODS.query]: (args) => metricsManager.query(args as Parameters<MetricsManager["query"]>[0]),
+        [METRICS_METHODS.panels]: (args) =>
+            metricsManager.overviewPanels((args as { port?: number } | undefined)?.port),
+
         // ── 本机调用链库（Jaeger v2）─────────────────────────────
         [TRACES_METHODS.status]: () => tracesManager.status(),
         [TRACES_METHODS.start]: async () => {

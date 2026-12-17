@@ -24,7 +24,8 @@
         "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
         "@diy-agent/ui-shadcn": "file:../../../diy/pkgs.ts/ui/shadcn",
         "@diy-agent/workbench-shell": "file:../../../diy/pkgs.ts/ui/workbench-shell",
-        "lucide-react": "^0.545.0"
+        "lucide-react": "^0.545.0",
+        "recharts": "^3.11.3"
     },
     "peerDependencies": {
         "react": "^19.0.0",

@@ -1,5 +1,7 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+    MetricsManager,
     checksumOf,
     dashboardMatcherOf,
     dashboardSlugOf,
@@ -177,5 +179,16 @@ describe("dashboard 实例过滤（每实例一份过滤版 dashboard）", () =>
 
     it("slug 用 launch-worktree-port，非法字符归一", () => {
         expect(dashboardSlugOf(target())).toBe("lab-x-58354");
+    });
+});
+
+describe("overviewPanels（自绘观测页的 panel 清单）", () => {
+    it("从 dashboards/diy2-overview.json 读出 12 个 panel，不传 port 时 expr 原样", async () => {
+        const dashboardsDir = fileURLToPath(new URL("../dashboards", import.meta.url));
+        const manager = new MetricsManager({ rootDir: "/tmp/diy-metrics-test-unused", dashboardsDir });
+        const result = await manager.overviewPanels();
+        expect(result.title).toBe("diy2 性能总览");
+        expect(result.panels).toHaveLength(12);
+        expect(result.panels[0]?.exprs[0]).toBe("max by (instance) (diy2_event_loop_lag_max)");
     });
 });

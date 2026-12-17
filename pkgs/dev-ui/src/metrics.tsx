@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MetricsStatus } from "@diy-agent/dev-core/shared";
 import { BTN, Card, KV, type UiContext } from "./app.js";
+import { MetricsCharts } from "./metrics-charts.js";
 
 function errorText(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -166,6 +167,10 @@ export function MetricsPage(props: { ctx: UiContext; notify: (text: string) => v
                     刷新
                 </button>
             </div>
+
+            {/* 自绘图表面板（Recharts）：vmui 的预定义 dashboard 高度写死、无布局编辑器 ——
+                这里高度/列数/实例都能在界面里选（原 vmui dashboard 入口仍留在上面） */}
+            <MetricsCharts ctx={ctx} status={status} />
 
             <Card title="状态">
                 <div className="flex flex-col gap-0.5">

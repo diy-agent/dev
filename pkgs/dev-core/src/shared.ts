@@ -264,12 +264,29 @@ export interface MetricsStatus {
     };
 }
 
+/** 查 PromQL 的入参（自绘观测页用：给了 start+end → query_range，否则即时查询） */
+export interface MetricsQueryInput {
+    readonly expr: string;
+    readonly start?: string | number;
+    readonly end?: string | number;
+    readonly step?: string;
+    readonly time?: string | number;
+}
+
+/** 自绘观测页要的 panel 清单（标题 + exprs；传了 port 就带实例过滤） */
+export interface MetricsPanels {
+    readonly title: string;
+    readonly panels: readonly { readonly title: string; readonly exprs: readonly string[] }[];
+}
+
 /** 指标库页的主进程方法名 */
 export const METRICS_METHODS = {
     status: "metricsStatus",
     start: "metricsStart",
     stop: "metricsStop",
     open: "metricsOpen",
+    query: "metricsQuery",
+    panels: "metricsPanels",
 } as const;
 
 // ── 本机调用链库（Jaeger v2，dev 管理生命周期） ──────────────

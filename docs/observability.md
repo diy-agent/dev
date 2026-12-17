@@ -12,6 +12,8 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
 
 ## 指标（VictoriaMetrics）
 
+- **自绘图表面板**：观测→指标页自带 12 块 Recharts 折线图（避开 vmui 预定义 dashboard 写死的 500px 高），
+  顶上可选 时间范围 / 实例（全部或单个抓取目标）/ 列数 / 高度。
 - **打开 dashboard**：指标页「diy2 性能总览」按钮 → `http://127.0.0.1:8428/vmui/#/dashboards`，
   缺省就是 `diy2-overview.json`（事件循环 lag / 卡顿 / CPU ratio / HTTP & RPC p99 / DB size）。
 - **看单个实例**：抓取目标表里「查这个实例」→ 带 `{instance="127.0.0.1:<端口>"}` 的查询链接。

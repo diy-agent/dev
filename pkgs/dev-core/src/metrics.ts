@@ -21,7 +21,14 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 
-import type { DevSnapshot, MetricsStatus, MetricsTarget, MetricsTargetInput } from "./shared.js";
+import type {
+    DevSnapshot,
+    MetricsPanels,
+    MetricsQueryInput,
+    MetricsStatus,
+    MetricsTarget,
+    MetricsTargetInput,
+} from "./shared.js";
 import { isPidAlive, type InstanceRecordLite } from "./instances.js";
 
 const execFileAsync = promisify(execFile);
@@ -60,15 +67,6 @@ export interface MetricsManagerOptions {
     /** 预定义 dashboard 目录（含 index.js + *.json）；给了就在启动时拷进 rootDir/dashboards 并加 VM flag */
     readonly dashboardsDir?: string;
     readonly log?: (line: string) => void;
-}
-
-export interface MetricsQueryInput {
-    readonly expr: string;
-    /** 不传 start/end = 即时查询 */
-    readonly start?: string | number;
-    readonly end?: string | number;
-    readonly step?: string;
-    readonly time?: string | number;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -865,6 +863,29 @@ export class MetricsManager {
         this.stopping = false;
         this.log(`[metrics] 已停止 VictoriaMetrics（pid ${String(pid)}，不会自动拉起）`);
         return this.persistStatus(await this.status());
+    }
+
+    /**
+     * 自绘观测页的 panel 清单：读 `dashboardsDir/diy2-overview.json`，按抓取目标过滤（传 port 时）。
+     * （vmui 的预定义 dashboard 高度写死 500px、无布局编辑器，所以 dev-ui 自己画。）
+     */
+    async overviewPanels(port?: number): Promise<MetricsPanels> {
+        if (this.dashboardsDir === undefined) return { title: "", panels: [] };
+        try {
+            const doc = JSON.parse(await readFile(join(this.dashboardsDir, "diy2-overview.json"), "utf-8")) as {
+                title?: string;
+                rows?: { panels?: { title?: string; expr?: string[] }[] }[];
+            };
+            const target = port === undefined ? undefined : this.targets.find((item) => item.port === port);
+            const matcher = target === undefined ? "" : dashboardMatcherOf(target);
+            const panels = (doc.rows ?? []).flatMap((row) => row.panels ?? []).map((panel) => ({
+                title: panel.title ?? "",
+                exprs: (panel.expr ?? []).map((expr) => filterDashboardExpr(expr, matcher)),
+            }));
+            return { title: doc.title ?? "", panels };
+        } catch {
+            return { title: "", panels: [] };
+        }
     }
 
     /** 查 PromQL（即时或区间）；即时查询永远带 `time` —— VM 不传 time 会返回空 */

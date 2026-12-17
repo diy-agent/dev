@@ -18,6 +18,8 @@ import type {
     CommandSession,
     DevSnapshot,
     LaunchRef,
+    MetricsPanels,
+    MetricsQueryInput,
     MetricsStatus,
     OpenMode,
     RefOverview,
@@ -60,6 +62,10 @@ export interface DevClient {
         start(): Promise<MetricsStatus>;
         stop(): Promise<MetricsStatus>;
         open(which: "vmui" | "api" | "metrics" | "log" | "data"): Promise<{ ok: boolean; reason: string }>;
+        /** 查 PromQL（自绘观测页的图） */
+        query(input: MetricsQueryInput): Promise<unknown>;
+        /** panel 清单（读 diy2-overview.json；传 port = 只看那个实例） */
+        panels(port?: number): Promise<MetricsPanels>;
     };
     /** 本机调用链库（Jaeger v2）：生命周期 + 状态 + 打开 UI */
     readonly traces: {
@@ -108,6 +114,8 @@ export function createDevClient(bridge: PageBridge, pageId = "dev"): DevClient {
             start: () => call<MetricsStatus>(METRICS_METHODS.start),
             stop: () => call<MetricsStatus>(METRICS_METHODS.stop),
             open: (which) => call<{ ok: boolean; reason: string }>(METRICS_METHODS.open, { which }),
+            query: (input) => call<unknown>(METRICS_METHODS.query, input),
+            panels: (port) => call<MetricsPanels>(METRICS_METHODS.panels, port === undefined ? {} : { port }),
         },
         traces: {
             status: () => call<TracesStatus>(TRACES_METHODS.status),
