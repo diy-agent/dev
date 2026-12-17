@@ -58,7 +58,7 @@ build/traces/
 
 - **按服务筛**：service.name 是 `diy2-<launch>`（`launchEnv` 注入）。
 - **按 trace 找**：`grep <trace_id> <diy2 home>/log/trace/*.jsonl` 从日志那头翻出 id，粘到 UI 的搜索框。
-- 目前 span 树只有 `diy2.turn` 一根（P0 只做了根）；`step` / LLM / 工具 / 压缩的 span 是主仓 P2 的事，埋上之后瀑布图才有内容。
+- span 树（主仓 `pkgs.ts/agent/agent/src/tracing.ts`）：`diy2.turn` → `diy2.step` → `diy2.llm.request` / `diy2.tool.<名>`，另有 `diy2.compact`（压缩）。
 
 ## 自愈与边界
 

@@ -24,8 +24,8 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
   手工 `./sha.sh lab` 需自己带上（见 `docs/traces.md`）。
 - Jaeger UI 的 Search 页：**Service 选 `diy2-<launch>`**，按时间范围搜，点开看瀑布。
 - **按 trace_id 找**：`grep <trace_id> <diy2 home>/log/trace/*.jsonl` 从 jsonl（自包含主账）翻出 id 再粘回 UI。
-- 目前 span 树只有 `diy2.turn` 一根 —— step / LLM / 工具 / 压缩的子 span 是主仓 diy2 的待办
-  （埋上之后瀑布图才有内容）。
+- span 树：`diy2.turn` → `diy2.step` → `diy2.llm.request` / `diy2.tool.<名>`，另有 `diy2.compact`
+  （定义见主仓 `pkgs.ts/agent/agent/src/tracing.ts`）。
 - **CLI**：`./sha.sh traces status --json` / `open` / `otlp`。
 
 ## 怎么看「卡顿」

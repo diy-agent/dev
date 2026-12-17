@@ -188,8 +188,11 @@ export function TracesPage(props: { ctx: UiContext; notify: (text: string) => vo
                         可以 <span className="font-mono">grep trace_id</span> 反查再粘回 Jaeger。
                     </div>
                     <div>
-                        现在只埋了 <span className="font-mono">diy2.turn</span> 一个根 span；step / LLM / 工具 / 压缩的
-                        子 span 补齐后瀑布才有内容。
+                        span 树：<span className="font-mono">diy2.turn</span> →{' '}
+                        <span className="font-mono">diy2.step</span> →{' '}
+                        <span className="font-mono">diy2.llm.request</span> /{' '}
+                        <span className="font-mono">diy2.tool.&lt;名&gt;</span>，另有{' '}
+                        <span className="font-mono">diy2.compact</span>。
                     </div>
                 </div>
             </Card>
