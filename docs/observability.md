@@ -35,7 +35,12 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
 - **一行 = 一个 span**：列有 `instance` / `kind`（llm / tool / step / turn / compact / rpc / other）/ `span` /
   `model` / `provider` / `inputTokens` / `outputTokens` / `cost`（USD）/ `ttfbMs` / `durationMs` /
   `tool` / `brief`（工具一句话摘要）/ `status` / `chatId` / `turnId` / `requestBytes` / `ts` / `time`。
-- **用法**：点右上角齿轮/图表图标切插件（Table = 数据表；Y Bar / X Bar / X/Y Line / X/Y Scatter / Heatmap 等）；
+- **一键预设**（图表行）：表格 / 花费·按实例 / 花费·随时间（`minute` 分桶）/ token·按模型 /
+  花费·模型×时间 / 耗时·按工具 / 耗时·随时间；首开默认「花费·随时间」。摘要行实时显示总花费、输入/输出 token、
+  llm / 工具数与最慢一项；右上角凸轮切任意插件（Y Bar / X/Y Line / Heatmap…）。
+- **钻取**：点图表柱子或表格行（`perspective-click`）→ 右侧面板显示选中维度、命中行汇总（花费 / token）
+  与最慢几条 / 同 trace 的 span 序列；可一钮「视图只看这些维度」把 filter 套到当前视图，清过滤 / 关闭。
+- **其它用法**：点右上角齿轮/图表图标切插件（Table = 数据表；Y Bar / X Bar / X/Y Line / X/Y Scatter / Heatmap 等）；
   左侧「筛选」把 `instance` / `kind` / `model` / `status` 一选，下面「分组」拖 `instance` / `model` / `kind`，
   度量拖 `cost` / `inputTokens` / `durationMs` 求和求均。透视配置会存到 localStorage（下次打开还在）。
   窗口下拉选 15/30/60/240 分钟；`limit` 缺省 5000 行（超出时顶部会写「已截断」）。

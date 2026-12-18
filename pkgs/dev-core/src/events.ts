@@ -101,9 +101,11 @@ export function activityRowOf(raw: unknown, meta: InstanceMeta): ActivityRow | n
         attrsRaw !== null && typeof attrsRaw === "object" && !Array.isArray(attrsRaw)
             ? (attrsRaw as Record<string, unknown>)
             : {};
+    const date = new Date(at);
     return {
         ts: at,
-        time: new Date(at).toISOString(),
+        time: date.toISOString(),
+        minute: `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`,
         instance: meta.instance,
         app: meta.app,
         launch: meta.launch,
@@ -128,6 +130,7 @@ export function activityRowOf(raw: unknown, meta: InstanceMeta): ActivityRow | n
         rpcMethod: firstStr(attrs, ["diy2.rpc.method"]),
         traceId,
         spanId,
+        parentSpanId: strOrNull(span["parent_id"]),
     };
 }
 

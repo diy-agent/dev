@@ -467,6 +467,8 @@ export interface ActivityRow {
     /** span 开始时刻（epoch ms）—— 图表横轴用；`time` 是给人看的 ISO 串 */
     readonly ts: number;
     readonly time: string;
+    /** 时间分桶（本地 `HH:MM`）——图表按时间聚合要看这个 */
+    readonly minute: string;
     /** 哪个实例（例「diy2.prod」「diy2.lab · 我的实验」）—— 跨实例筛选靠它 */
     readonly instance: string;
     readonly app: string | null;
@@ -497,6 +499,8 @@ export interface ActivityRow {
     /** 定位用：同一 trace 内的 span 直接指向 trace / span */
     readonly traceId: string;
     readonly spanId: string;
+    /** 父 span id（一条 trace 内看父子关系 / 钻取） */
+    readonly parentSpanId: string | null;
 }
 
 export interface EventsQueryInput {

@@ -5,6 +5,10 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>dev 启动器</title>
         <link rel="stylesheet" href="./index.css" />
+        <!-- Perspective 主题 + 图标：图表插件（d3fc）的颜色变量 --d3fc-series 等只在主题 css 里；
+             不打这两份，切到图表插件就报 `Cannot read properties of null (reading 'opacity')` -->
+        <link rel="stylesheet" href="./perspective-theme.css" />
+        <link rel="stylesheet" href="./perspective-icons.css" />
     </head>
     <body>
         <div id="root"></div>

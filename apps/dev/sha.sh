@@ -163,6 +163,9 @@ _build_renderer() {
     "--alias:react-dom=$(_repo_root)/node_modules/react-dom" \
     --minify --outfile="$d/index.js"
   run cp index.html "$d/index.html"
+  # Perspective 主题 + 图标 css：图表插件的 --d3fc-series 等颜色变量只在主题里（不拷就切不了图表插件）
+  run cp "$(_repo_root)/node_modules/@finos/perspective-viewer/dist/css/pro-dark.css" "$d/perspective-theme.css"
+  run cp "$(_repo_root)/node_modules/@finos/perspective-viewer/dist/css/icons.css" "$d/perspective-icons.css"
 }
 
 # web 形态的服务端（##531）：纯 node，不 import electron
