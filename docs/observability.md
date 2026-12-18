@@ -79,7 +79,8 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
      `diy2_maintenance_job_duration_seconds{job=...}` / `_max_duration_seconds` / `_last_run_timestamp_seconds` /
      `diy2_maintenance_job_last_ok` / `diy2_maintenance_job_runs_recent{job,result}`（job：`retention-content-sweep` /
      `debug-log-prune` / `content-store-evict`）。观测→指标页最后一栏「系统维护任务耗时」；`/api/health` 里有
-     `maintenance` check（≥1s warn，≥5s bad，失败 warn，**不看 uptime**，所以刚启动那一下也会报；cancelled 不算故障）。
+     `maintenance` check（进程内任务 ≥1s warn / ≥5s bad / 失败 warn，**不看 uptime**，所以刚启动那一下也会报；
+     cancelled 不算故障；子进程任务 `retention-content-sweep` **只看失败，耗时不报 health**——它不占主循环）。
      启动卡顿多半是它：`retention-content-sweep` 在 660MB 库上实测 14.8s（#136 已把它延后 2 分钟 + 挪进子进程；
      主进程日志看「维护任务完成/失败：<标题>」）。
    - **慢调用**：`/api/health` 的 `slowest`（带 `brief` 摘要）或调用链页 / `~/.diy2/log/trace/<日期>.jsonl` 里搜 `traceId`；
