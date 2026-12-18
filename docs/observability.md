@@ -4,7 +4,7 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
 
 | 页签 | 看什么 | 数据源 |
 |---|---|---|
-| **指标** | 本机指标库（VictoriaMetrics）状态 / 抓取目标 / 12 块自绘折线图（可调时间范围·实例·列数·高度） | VictoriaMetrics（`127.0.0.1:8428`） |
+| **指标** | 本机指标库（VictoriaMetrics）状态 / 抓取目标 / 13 块自绘折线图（可调时间范围·实例·列数·高度） | VictoriaMetrics（`127.0.0.1:8428`） |
 | **调用链** | 本机调用链库（Jaeger v2）状态 / 打开 Jaeger UI / OTLP 地址 / 给 agent 的 curl | Jaeger v2（`127.0.0.1:16686`） |
 
 两者都随 dev 启动自动拉起（`DIY_DEV_TRACES=0` / `DIY_DEV_METRICS=0` 可关），详单见
@@ -12,7 +12,7 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
 
 ## 指标（VictoriaMetrics）
 
-- **自绘图表面板**：观测→指标页自带 12 块 Recharts 折线图（panel 定义：`pkgs/dev-core/dashboards/diy2-overview.json`），
+- **自绘图表面板**：观测→指标页自带 13 块 Recharts 折线图（panel 定义：`pkgs/dev-core/dashboards/diy2-overview.json`），
   顶上可选 时间范围（5m–6h）/ 实例（全部或单个抓取目标）/ 列数 / 高度（100–240px）；每 10s 刷新。
 - **CLI**：`./sha.sh metrics status --json` / `query '<PromQL>'`。
 - 没有 `/metrics` 的实例不会进抓取目标（目标表里标红并给原因）。
@@ -66,6 +66,25 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
 2. 要定位某一次慢：看 **HTTP / RPC p99** 的 route 维度，再到 Jaeger 里按时间点 (或 jsonl 里
    `slow` 日志) 找那一条 trace。`diy2` 日志里的 `[diy2:slow]` 行会直接写调用名与耗时。
 3. 前端卡顿/崩溃走 Bugsink（dev 也在管；`docs/bugsink.md`）。
+
+### 快速调查：卡顿 / 慢（agent 按这个顺序走）
+
+1. **一句话结论**：`diy2 ops health`（或 `curl -s http://127.0.0.1:5192/api/health`，按实例端口换）——
+   `verdict` + 逐条 `checks`（`what` / `detail` / `hint`）。先看有没有 `maintenance` / `restarts` / `slow_span` / `db` / `lag`。
+2. **三类成因**（对号入座）：
+   - **本进程在算 vs 被饿死**：`diy2_event_loop_cpu_ratio`（≥0.5 = 本进程算；≈0 = 没抢到 CPU）与
+     `diy2_event_loop_blocked_total{verdict="starved"}` 的增量；在 VM 里 `./sha.sh metrics query 'diy2_event_loop_cpu_ratio'`。
+     机器 sleep / resume 也会被记成假 lag（`cpuRatio=0%`，时间长得离谱）。
+   - **系统维护任务耗时**：`diy2_maintenance_job_duration_seconds{job=...}` / `_max_duration_seconds` /
+     `diy2_maintenance_job_runs_total`（job：`retention_sweep` / `debug_log_prune` / `content_sweep` / `delivery_prune`）。
+     观测→指标页最后一栏「系统维护任务耗时」；`/api/health` 里有 `maintenance` check（≥1s warn，≥5s bad，**不看 uptime**，
+     所以刚启动那一下也会报）。启动卡顿多半是它：`retention_sweep` 在 660MB 库上实测 14.8s（见 `diy2:boot` 的「清理历史执行内容」行）。
+   - **慢调用**：`/api/health` 的 `slowest`（带 `brief` 摘要）或调用链页 / `~/.diy2/log/trace/<日期>.jsonl` 里搜 `traceId`；
+     `diy2.llm.request` 慢归 `llm_wait`（上游等模型，不算本机）。
+3. **日志**：`<home>/log/app/<日期>.log`（JSON 行）搜 `diy2:lag` / `diy2:boot` / `diy2:slow`。
+   `[diy2:boot] 装配完成 total=… | 各 stage` 那行会直接写 `启动卡顿主因：<stage>`。
+4. **指标（VM）**：`./sha.sh metrics query '<PromQL>'`；没有 VM 的实例就直接 `curl <host>:<port>/metrics`。
+5. **前端卡顿 / 崩溃**走 Bugsink（`docs/bugsink.md`）。
 
 ## 边界
 

@@ -87,6 +87,14 @@
           "expr": [
             "diy2_db_size_bytes"
           ]
+        },
+        {
+          "title": "系统维护任务耗时（秒，最近一次 / 最慢）",
+          "width": 3,
+          "expr": [
+            "diy2_maintenance_job_duration_seconds",
+            "diy2_maintenance_job_max_duration_seconds"
+          ]
         }
       ]
     }

@@ -179,12 +179,14 @@ describe("dashboard 实例过滤（每实例一份过滤版 dashboard）", () =>
 });
 
 describe("overviewPanels（自绘观测页的 panel 清单）", () => {
-    it("从 dashboards/diy2-overview.json 读出 12 个 panel，不传 port 时 expr 原样", async () => {
+    it("从 dashboards/diy2-overview.json 读出 13 个 panel，不传 port 时 expr 原样", async () => {
         const dashboardsDir = fileURLToPath(new URL("../dashboards", import.meta.url));
         const manager = new MetricsManager({ rootDir: "/tmp/diy-metrics-test-unused", dashboardsDir });
         const result = await manager.overviewPanels();
         expect(result.title).toBe("diy2 性能总览");
-        expect(result.panels).toHaveLength(12);
+        expect(result.panels).toHaveLength(13);
         expect(result.panels[0]?.exprs[0]).toBe("max by (instance) (diy2_event_loop_lag_max)");
+        // 最后一栏是系统维护任务耗时（2026-12-18）：图上能看见清理任务占住事件循环的那一下
+        expect(result.panels[12]?.exprs).toContain("diy2_maintenance_job_duration_seconds");
     });
 });
