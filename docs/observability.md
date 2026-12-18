@@ -46,6 +46,11 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
   窗口下拉选 15/30/60/240 分钟；`limit` 缺省 5000 行（超出时顶部会写「已截断」）。
 - **数据从哪里来**：`diy2` 的 OTel span（`diy2.turn` → `diy2.step` → `diy2.llm.request` / `diy2.tool.<名>`），
   字段名见 `pkgs/dev-core/src/events.ts::activityRowOf`。
+- **分析视图（金融式时序）**：第二行切到「分析视图（金融式时序）」（Recharts，现算 row），八个方法论 view：
+  · 趋势·均线·异常带（分钟值 + MA(5) + μ+2σ 标红）· 累计 burn rate（累计曲线 + 线性趋势斜率）·
+  环比（前半 vs 后半，按实例）· 构成堆叠（按 model）· Pareto 80/20（model 排名 + 累计占比）·
+  分位 P50/P90/P99（llm 按 model）· 性价比 $/Mtok · 散点（inputTokens × durationMs）；
+  度量可切 花费($)/tokens/耗时(ms)；点柱子/条形把 minute / instance / model 挂到钻取面板。
 - **为什么不用 VM**：VM 只有聚合指标（P99 / 计数），没有「这一次请求是哪个 model、多少 token、多少钱」；
   请求级明细只在 trace jsonl 里。
 

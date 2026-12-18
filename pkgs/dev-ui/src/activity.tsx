@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ActivityRow, EventsSnapshot, EventsSource } from "@diy-agent/dev-core/shared";
+import { AnalysisViews } from "./activity-views.js";
 import type { UiContext } from "./app.js";
 
 /** 只用到的那几个方法（Perspective 的 TS 类型在 wasm d.ts 里，这里给最小面） */
@@ -214,6 +215,7 @@ export function ActivityPage(props: { ctx: UiContext }): React.JSX.Element {
     const [rows, setRows] = useState<ActivityRow[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [preset, setPreset] = useState<string>(DEFAULT_PRESET);
+    const [mode, setMode] = useState<"perspective" | "views">("perspective");
     const [drill, setDrill] = useState<Record<string, unknown> | null>(null);
     /** 首张表 load 完之后要 restore 的配置（存档的 / 默认预设）——列还没进 schema 前 restore 不生效 */
     const pendingConfigRef = useRef<{ config: Record<string, unknown>; presetId: string } | null>(null);
@@ -487,7 +489,30 @@ export function ActivityPage(props: { ctx: UiContext }): React.JSX.Element {
                 {error === null ? null : <span className="text-destructive">{error}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-1 px-1">
-                {PRESETS.map((item) => (
+                <button
+                    type="button"
+                    onClick={() => setMode("perspective")}
+                    className={`rounded border px-1.5 py-0.5 text-[11px] ${
+                        mode === "perspective"
+                            ? "border-primary bg-primary/10 text-on-surface"
+                            : "border-outline text-muted-foreground hover:text-on-surface"
+                    }`}
+                >
+                    Perspective 透视
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setMode("views")}
+                    className={`rounded border px-1.5 py-0.5 text-[11px] ${
+                        mode === "views"
+                            ? "border-primary bg-primary/10 text-on-surface"
+                            : "border-outline text-muted-foreground hover:text-on-surface"
+                    }`}
+                >
+                    分析视图（金融式时序）
+                </button>
+                {mode === "perspective"
+                    ? PRESETS.map((item) => (
                     <button
                         key={item.id}
                         type="button"
@@ -500,7 +525,8 @@ export function ActivityPage(props: { ctx: UiContext }): React.JSX.Element {
                     >
                         {item.label}
                     </button>
-                ))}
+                ))
+                    : null}
                 <button
                     type="button"
                     onClick={() => void clearFilter()}
@@ -520,8 +546,17 @@ export function ActivityPage(props: { ctx: UiContext }): React.JSX.Element {
             <div className="flex min-h-0 flex-1 gap-1">
                 <div
                     ref={hostRef}
-                    className="min-h-0 min-w-0 flex-1 overflow-hidden rounded border border-outline/60"
+                    className={
+                        mode === "perspective"
+                            ? "min-h-0 min-w-0 flex-1 overflow-hidden rounded border border-outline/60"
+                            : "hidden"
+                    }
                 />
+                {mode === "views" ? (
+                    <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded border border-outline/60 p-1">
+                        <AnalysisViews rows={rows} onDrill={(dim) => setDrill(dim)} />
+                    </div>
+                ) : null}
                 {drilled === null ? null : (
                     <div className="flex w-[330px] min-h-0 flex-col gap-1 overflow-auto rounded border border-outline/60 p-1.5">
                         <div className="flex items-center gap-1">
