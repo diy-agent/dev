@@ -75,10 +75,13 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
    - **本进程在算 vs 被饿死**：`diy2_event_loop_cpu_ratio`（≥0.5 = 本进程算；≈0 = 没抢到 CPU）与
      `diy2_event_loop_blocked_total{verdict="starved"}` 的增量；在 VM 里 `./sha.sh metrics query 'diy2_event_loop_cpu_ratio'`。
      机器 sleep / resume 也会被记成假 lag（`cpuRatio=0%`，时间长得离谱）。
-   - **系统维护任务耗时**：`diy2_maintenance_job_duration_seconds{job=...}` / `_max_duration_seconds` /
-     `diy2_maintenance_job_runs_total`（job：`retention_sweep` / `debug_log_prune` / `content_sweep` / `delivery_prune`）。
-     观测→指标页最后一栏「系统维护任务耗时」；`/api/health` 里有 `maintenance` check（≥1s warn，≥5s bad，**不看 uptime**，
-     所以刚启动那一下也会报）。启动卡顿多半是它：`retention_sweep` 在 660MB 库上实测 14.8s（见 `diy2:boot` 的「清理历史执行内容」行）。
+   - **系统维护任务耗时**（#136 调度器，生活里看「设置 → 维护任务」页 / RPC `maintenance.list` 的 `lastRun` / `recentRuns`）：
+     `diy2_maintenance_job_duration_seconds{job=...}` / `_max_duration_seconds` / `_last_run_timestamp_seconds` /
+     `diy2_maintenance_job_last_ok` / `diy2_maintenance_job_runs_recent{job,result}`（job：`retention-content-sweep` /
+     `debug-log-prune` / `content-store-evict`）。观测→指标页最后一栏「系统维护任务耗时」；`/api/health` 里有
+     `maintenance` check（≥1s warn，≥5s bad，失败 warn，**不看 uptime**，所以刚启动那一下也会报；cancelled 不算故障）。
+     启动卡顿多半是它：`retention-content-sweep` 在 660MB 库上实测 14.8s（#136 已把它延后 2 分钟 + 挪进子进程；
+     主进程日志看「维护任务完成/失败：<标题>」）。
    - **慢调用**：`/api/health` 的 `slowest`（带 `brief` 摘要）或调用链页 / `~/.diy2/log/trace/<日期>.jsonl` 里搜 `traceId`；
      `diy2.llm.request` 慢归 `llm_wait`（上游等模型，不算本机）。
 3. **日志**：`<home>/log/app/<日期>.log`（JSON 行）搜 `diy2:lag` / `diy2:boot` / `diy2:slow`。
