@@ -26,6 +26,7 @@ import type {
     OpenMode,
     RefOverview,
     RefSyncState,
+    TracesServices,
     TracesStatus,
 } from "@diy-agent/dev-core/shared";
 import { DEV_METHODS, EVENTS_METHODS, METRICS_METHODS, REF_METHODS, TRACES_METHODS } from "@diy-agent/dev-core/shared";
@@ -78,6 +79,7 @@ export interface DevClient {
         status(): Promise<TracesStatus>;
         start(): Promise<TracesStatus>;
         stop(): Promise<TracesStatus>;
+        services(): Promise<TracesServices>;
         open(which: "ui" | "otlp" | "data" | "log"): Promise<{ ok: boolean; reason: string }>;
     };
     /** 外部仓库域（diy.yaml 跟着 worktree 走） */
@@ -130,6 +132,7 @@ export function createDevClient(bridge: PageBridge, pageId = "dev"): DevClient {
             status: () => call<TracesStatus>(TRACES_METHODS.status),
             start: () => call<TracesStatus>(TRACES_METHODS.start),
             stop: () => call<TracesStatus>(TRACES_METHODS.stop),
+            services: () => call<TracesServices>(TRACES_METHODS.services),
             open: (which) => call<{ ok: boolean; reason: string }>(TRACES_METHODS.open, { which }),
         },
         ref: {

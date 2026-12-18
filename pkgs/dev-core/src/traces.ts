@@ -401,6 +401,23 @@ export class TracesManager {
         };
     }
 
+    /** Jaeger 里已有过数据（过）的 service 名（「没数据」时先看这个列表里有没有 `diy2-*`） */
+    async services(): Promise<{ services: string[]; error?: string }> {
+        const current = await this.status();
+        if (!current.running) return { services: [], error: "Jaeger 没在跑" };
+        try {
+            const res = await fetch(`${current.apiUrl}/v3/services`, { signal: AbortSignal.timeout(1500) });
+            if (!res.ok) return { services: [], error: `GET /api/v3/services ${String(res.status)}` };
+            const body = (await res.json()) as { services?: unknown };
+            const services = Array.isArray(body.services)
+                ? body.services.filter((x): x is string => typeof x === "string").sort()
+                : [];
+            return { services };
+        } catch (e: unknown) {
+            return { services: [], error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
     /** 给 launchEnv 用：拿到当前 OTLP HTTP 地址（没起来 = null，调用方不该注入） */
     async otlpEndpointIfRunning(): Promise<string | null> {
         const status = await this.status();

@@ -327,7 +327,14 @@ export const TRACES_METHODS = {
     start: "tracesStart",
     stop: "tracesStop",
     open: "tracesOpen",
+    services: "tracesServices",
 } as const;
+
+/** Jaeger 里当前出现过的 service（`/api/v3/services`）——「没数据」时一眼看出有没有 diy2-* */
+export interface TracesServices {
+    readonly services: readonly string[];
+    readonly error?: string;
+}
 
 // ── 本机崩溃收集（Bugsink，dev 管理生命周期；#101 从 diy2 受管服务搬来） ──────
 

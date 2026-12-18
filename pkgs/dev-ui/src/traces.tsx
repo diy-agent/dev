@@ -20,6 +20,9 @@ export function TracesPage(props: { ctx: UiContext; notify: (text: string) => vo
     const [status, setStatus] = useState<TracesStatus | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
+    /** Jaeger 里已有数据的 service（看没有 `diy2-*` = 没实例在推 span） */
+    const [services, setServices] = useState<readonly string[]>([]);
+    const [servicesError, setServicesError] = useState<string | null>(null);
 
     const load = useCallback(async (): Promise<void> => {
         try {
@@ -41,6 +44,15 @@ export function TracesPage(props: { ctx: UiContext; notify: (text: string) => vo
                 }
             } catch (e: unknown) {
                 if (alive) setError(errorText(e));
+            }
+            try {
+                const listed = await ctx.client.traces.services();
+                if (alive) {
+                    setServices(listed.services);
+                    setServicesError(listed.error ?? null);
+                }
+            } catch (e: unknown) {
+                if (alive) setServicesError(errorText(e));
             }
         };
         void tick();
@@ -73,6 +85,18 @@ export function TracesPage(props: { ctx: UiContext; notify: (text: string) => vo
         }
     };
 
+    /** 按 service 直接打开 Jaeger Search（看那个 service 的 trace 列表） */
+    const openService = async (name: string): Promise<void> => {
+        if (status === null) return;
+        try {
+            const url = `${status.uiUrl}?service=${encodeURIComponent(name)}&lookback=1h`;
+            const result = await ctx.client.openUrl(url);
+            if (result.ok === false) props.notify(`打开失败：${result.reason}`);
+        } catch (e: unknown) {
+            props.notify(`打开失败：${errorText(e)}`);
+        }
+    };
+
     const copy = async (text: string): Promise<void> => {
         try {
             await navigator.clipboard.writeText(text);
@@ -89,6 +113,10 @@ export function TracesPage(props: { ctx: UiContext; notify: (text: string) => vo
             </div>
         );
     }
+
+    const diy2Services = services.filter((name) => name.startsWith("diy2-"));
+    const diag2None = diy2Services.length === 0;
+    const prodHint = `OTEL_EXPORTER_OTLP_ENDPOINT=${status.otlpHttpUrl} OTEL_SERVICE_NAME=diy2-prod diy2 web --restart`;
 
     return (
         <div className="flex h-full flex-col gap-2 overflow-auto p-2">
@@ -174,6 +202,52 @@ export function TracesPage(props: { ctx: UiContext; notify: (text: string) => vo
                     )}
                 </div>
                 {status.error !== null ? <div className="mt-1 text-[11px] text-error">{status.error}</div> : null}
+            </Card>
+
+            <Card title="Jaeger 里的 service（没数据先看这列）">
+                <div className="flex flex-col gap-1 text-[11px]">
+                    {services.length === 0 ? (
+                        <div className="text-on-surface-variant">
+                            {servicesError === null ? "还没有任何 service 上报过数据" : `读取失败：${servicesError}`}
+                        </div>
+                    ) : (
+                        <div className="flex flex-wrap items-center gap-1">
+                            {services.map((name) => (
+                                <button
+                                    key={name}
+                                    type="button"
+                                    className={`${BTN} ${name.startsWith("diy2-") ? "" : "opacity-70"}`}
+                                    title={name.startsWith("diy2-") ? "打开这个 service 的 trace 列表" : "非 diy2 实例（如 jaeger 自身）"}
+                                    onClick={() => void openService(name)}
+                                >
+                                    {name}
+                                    {name.startsWith("diy2-") ? "" : "（非 diy2）"}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {diag2None ? (
+                        <div className="rounded border border-error/60 p-1 text-error">
+                            列表里没有 <span className="font-mono">diy2-*</span> → 没有实例在向 Jaeger 推 span。
+                            <div className="mt-0.5 text-on-surface-variant">
+                                · 用 dev 启动器启动的 launch 会自动注入{' '}
+                                <span className="font-mono">OTEL_EXPORTER_OTLP_ENDPOINT</span> +{' '}
+                                <span className="font-mono">OTEL_SERVICE_NAME=diy2-&lt;launch&gt;</span>；
+                                <br />
+                                · 手工起的实例（如 prod 的 <span className="font-mono">diy2 web --restart</span>）不会自动带，
+                                重启时加上下面这句（复制）：
+                            </div>
+                            <div className="mt-1 flex items-start gap-1">
+                                <code className="min-w-0 flex-1 break-all rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">
+                                    {prodHint}
+                                </code>
+                                <button type="button" className={BTN} onClick={() => void copy(prodHint)}>
+                                    复制
+                                </button>
+                            </div>
+                        </div>
+                    ) : null}
+                </div>
             </Card>
 
             <Card title="怎么看">

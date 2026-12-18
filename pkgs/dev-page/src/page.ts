@@ -444,6 +444,7 @@ export const page: PageContribution = {
             return tracesManager.status();
         },
         [TRACES_METHODS.stop]: async () => tracesManager.stop(),
+        [TRACES_METHODS.services]: () => tracesManager.services(),
         [TRACES_METHODS.open]: async (args) => {
             const which = (args as { which?: unknown } | undefined)?.which;
             const status = await tracesManager.status();
