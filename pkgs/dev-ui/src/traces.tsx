@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { TracesStatus } from "@diy-agent/dev-core/shared";
 import { BTN, Card, KV, type UiContext } from "./app.js";
+import { LocalTraces } from "./local-traces.js";
 
 function errorText(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
@@ -204,7 +205,9 @@ export function TracesPage(props: { ctx: UiContext; notify: (text: string) => vo
                 {status.error !== null ? <div className="mt-1 text-[11px] text-error">{status.error}</div> : null}
             </Card>
 
-            <Card title="Jaeger 里的 service（没数据先看这列）">
+            <LocalTraces ctx={ctx} />
+
+            <Card title="Jaeger（可选外送）里的 service">
                 <div className="flex flex-col gap-1 text-[11px]">
                     {services.length === 0 ? (
                         <div className="text-on-surface-variant">
@@ -227,15 +230,15 @@ export function TracesPage(props: { ctx: UiContext; notify: (text: string) => vo
                         </div>
                     )}
                     {diag2None ? (
-                        <div className="rounded border border-error/60 p-1 text-error">
-                            列表里没有 <span className="font-mono">diy2-*</span> → 没有实例在向 Jaeger 推 span。
-                            <div className="mt-0.5 text-on-surface-variant">
-                                · 用 dev 启动器启动的 launch 会自动注入{' '}
+                        <div className="rounded border border-outline/60 p-1 text-on-surface-variant">
+                            列表里没有 <span className="font-mono">diy2-*</span> —— 不影响看 trace：本机 trace 直接读
+                            <span className="font-mono"> &lt;home&gt;/log/trace/*.jsonl</span>（见上方「本机 trace」）；
+                            Jaeger 只是**可选外送**（要往外推才需要 OTLP env）。
+                            <div className="mt-0.5">
+                                如果想让 Jaeger 也收到：用 dev 启动器起的 launch 会自动注入{' '}
                                 <span className="font-mono">OTEL_EXPORTER_OTLP_ENDPOINT</span> +{' '}
                                 <span className="font-mono">OTEL_SERVICE_NAME=diy2-&lt;launch&gt;</span>；
-                                <br />
-                                · 手工起的实例（如 prod 的 <span className="font-mono">diy2 web --restart</span>）不会自动带，
-                                重启时加上下面这句（复制）：
+                                手工起的（如 prod <span className="font-mono">diy2 web --restart</span>）需重启时带：
                             </div>
                             <div className="mt-1 flex items-start gap-1">
                                 <code className="min-w-0 flex-1 break-all rounded bg-surface-high px-1 py-0.5 font-mono text-[10px]">

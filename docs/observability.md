@@ -17,12 +17,18 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
 - **CLI**：`./sha.sh metrics status --json` / `query '<PromQL>'`。
 - 没有 `/metrics` 的实例不会进抓取目标（目标表里标红并给原因）。
 
-## 调用链（Jaeger v2）
+## 调用链（先读本机 trace 文件；Jaeger 是可选外送）
 
-- dev 拉起的实例自动注入 `OTEL_EXPORTER_OTLP_ENDPOINT` + `OTEL_SERVICE_NAME=diy2-<launch>`；
-  手工 `./sha.sh lab` 需自己带上（见 `docs/traces.md`）。
-- Jaeger UI 的 Search 页：**Service 选 `diy2-<launch>`**，按时间范围搜，点开看瀑布。
-- **按 trace_id 找**：`grep <trace_id> <diy2 home>/log/trace/*.jsonl` 从 jsonl（自包含主账）翻出 id 再粘回 UI。
+- **逻辑**：指标 = diy2 自身 `/metrics`（Prometheus 文本，VM 自己拉）；**trace = diy2 写本地文件**
+  （`<home>/log/trace/<日期>.jsonl`，自包含主账）。dev 的「调用链」页**直接读这些文件**
+  （与「运转」页同一份 `eventsRows`）——**不需要任何实例配 `OTEL_EXPORTER_OTLP_ENDPOINT`**；
+  手工起的 prod / 外部实例同样能看。
+- 「调用链」里的「本机 trace」卡片：最近 60 分钟的 trace 列表（时间/实例/根 span/时长/花费）→ 点开看 span 瀑布
+  （按 `parentSpanId` 缩进、时长条、token/cost/brief）。
+- **Jaeger v2 是可选外送**（OTLP push）：要让 Jaeger 也收到才需要实例带 `OTEL_EXPORTER_OTLP_ENDPOINT`
+  （dev 启动器起的 launch 会自动注入 `+ OTEL_SERVICE_NAME=diy2-<launch>`；手工起的要重启时自己带）。
+  Jaeger UI 的 Search 页 Service 选 `diy2-<launch>`；列表里只有 `jaeger`（它自己）也算正常。
+- **按 trace_id 找**：`grep <trace_id> <diy2 home>/log/trace/*.jsonl`。
 - span 树：`diy2.turn` → `diy2.step` → `diy2.llm.request` / `diy2.tool.<名>`，另有 `diy2.compact`
   （定义见主仓 `pkgs.ts/agent/agent/src/tracing.ts`）。
 - **CLI**：`./sha.sh traces status --json` / `open` / `otlp`。
