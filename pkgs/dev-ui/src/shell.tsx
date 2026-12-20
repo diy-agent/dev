@@ -32,6 +32,7 @@ import {
 import { Bell, FolderTree, Gauge } from "lucide-react";
 
 import { ActivityPage } from "./activity.js";
+import { AnalysisPage } from "./analysis.js";
 import { App, LaunchList, useStoreSlice, type UiContext } from "./app.js";
 import { MetricsPage } from "./metrics.js";
 import { TracesPage } from "./traces.js";
@@ -117,6 +118,12 @@ export function Shell(props: { ctx: UiContext }) {
                 title: "运转",
                 placement: { dev: { area: "metrics" } },
                 render: () => <ActivityPage ctx={ctx} />,
+            }),
+            defineView({
+                id: "analysis",
+                title: "分析",
+                placement: { dev: { area: "metrics" } },
+                render: () => <AnalysisPage ctx={ctx} />,
             }),
         ],
         [ctx],
