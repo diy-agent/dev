@@ -547,10 +547,11 @@ function CostBars(props: {
         const px = (e.clientX - (rect?.left ?? 0)) / (geom.k || 1);
         const py = (e.clientY - (rect?.top ?? 0)) / (geom.k || 1);
         const band = (H - MT - MB) / Math.max(1, shown.length);
+        const zero = geom.xs.apply(0);
         for (const item of shown) {
             const top = geom.ys.apply(item.key);
             const end = geom.xs.apply(item.cost);
-            if (py >= top - 2 && py <= top + band && px <= end + 4) {
+            if (py >= top - 2 && py <= top + band && px >= zero - 4 && px <= end + 4) {
                 onPick(activeKey === item.key ? null : item.key);
                 return;
             }

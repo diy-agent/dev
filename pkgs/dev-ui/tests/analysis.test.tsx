@@ -4,7 +4,7 @@
 // 意图测试：真 AnalysisPage + 真 client（page 桥被脚本化），看用户看到什么、点什么。
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import type { ActivityRow, DevSnapshot, EventsSnapshot } from "@diy-agent/dev-core/shared";
+import type { ActivityRow, CommandSession, DevSnapshot, EventsSnapshot } from "@diy-agent/dev-core/shared";
 import { AnalysisPage, costBy, minuteBuckets, modelStats, percentile, providerModelLinks } from "../src/analysis.js";
 import { createDevClient, type PageBridge } from "../src/client.js";
 import { SlotRegistry } from "../src/slots.js";
@@ -127,11 +127,11 @@ describe("分析页（意图）", () => {
         };
         const ctx = {
             store: new SnapshotStore<DevSnapshot | null>(null),
-            session: new SnapshotStore(null),
+            session: new SnapshotStore<CommandSession | null>(null),
             slots: new SlotRegistry(),
             client: createDevClient(bridge, "dev"),
         };
-        return render(<AnalysisPage ctx={ctx as never} />);
+        return render(<AnalysisPage ctx={ctx} />);
     }
 
     it("花费视图：显示跨实例汇总，并列出实例过滤按钮", async () => {
@@ -141,6 +141,12 @@ describe("分析页（意图）", () => {
         expect(screen.getByRole("button", { name: "diy2.lab" })).toBeTruthy();
         expect(screen.getByText("花费构成 · 按 model（点柱过滤）")).toBeTruthy();
         expect(screen.getByText("归因流向 · provider → model（点带过滤）")).toBeTruthy();
+        // 四张图都真的渲染出来了（Plot 的 svg / 手写流向 / 时间窗 overlay）
+        await screen.findByTestId("analysis-time-overlay");
+        await screen.findByTestId("analysis-bars");
+        await screen.findByTestId("analysis-scatter");
+        await screen.findByTestId("analysis-flow");
+        expect(document.querySelectorAll("[data-testid='analysis-flow'] path[data-flow-link]").length).toBeGreaterThan(0);
     });
 
     it("点实例过滤：汇总行数随之收窄；再点「全部」恢复", async () => {
