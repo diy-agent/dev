@@ -117,3 +117,27 @@ dev 现有两层「插件」：
 2. 选择持久化的粒度：只存 `assistant` 一条（推荐先做），还是要按 threadId 多条？
 3. 「插件」目标：先做「包 + 显式注册」（1 天量级）还是必须做运行时装卸载？建议先前者。
 4. 上游是否接受把 `ModelConfig*` 类型从 `@diy-agent/protocol` 搬到 model 域包（或让 protocol re-export 兼容）。
+
+## 7. diy2 会话/机器人的模型选择存在哪（sqlite）—— 能不能复用
+
+### 7.1 现状（u11 调研）
+
+- **数据库**：`<home>/diy2.db`（`node:sqlite` 的 `DatabaseSync`，WAL 模式，有 `-wal` / `-shm`；见 `entity-runtime/src/db.ts:1111/1144`）。
+- **模型真源在 `agent_bots` 表**（每个任务/项目一个 bot 实例）：
+  - 列：`model_key TEXT` / `reasoning_effort TEXT`（均可空；空/null = 跟随数据根 `model.yaml` 的 `defaultModel` / 模型缺省 effort）
+  - 读：`readBots()`（`db.ts:1773` 起 `SELECT id, type, domain_id, model_key, color, instructions, reasoning_effort FROM agent_bots`）
+  - 写：`store.setBotModel(botId, modelKey, reasoningEffort)`（`db.ts:2645`）：`undefined` = 不动、`null`/空串 = 清掉回缺省、字符串 = 写入；分别 `UPDATE agent_bots SET model_key=?` / `reasoning_effort=?`
+  - RPC：`chat.setModel({ botId, modelKey?, reasoningEffort? })`（`apps/diy2/server/app.ts:2869`）→ `setBotModel` → `refreshIdentities()` 让房间成员下一轮用新模型；`chat.bots` / `botRows` 从 `agent_bots` 读出给界面
+  - 生效：`TurnEngine` 以 `modelKey: bot.modelKey` 构造（`bot-runtime.ts:2582`），`effectiveModelKey()` = `effectiveModelKeyOf(this.modelKey)`（`turn-engine.ts:709`）→ 空串落到 `model.yaml` 的 `defaultModel`
+  - 历史账：`agent_turns.model_key`（每轮结算行）、`agent_turn_requests.model_key`（每步）也存实际生效模型键
+  - 另有 `bot_profiles` / `bot_profile_defaults` 的 `model_key`/`reasoning_effort`（类型/角色级默认）；房间（task/project）级 `model_key` 已退役（`db.ts:2377` 注释）。
+- **结论**：是的，diy2 的会话模型选择是 sqlite —— 存在 `agent_bots` 两个可空列里（每个 bot 一行），不是 `model.yaml`。
+
+### 7.2 dev 能不能复用
+
+- **不能直接复用 `entity-runtime` 的 sqlite Store**：`Store` 是 diy2 域包（100+ 方法、几十张表、迁移/历史索引/账本），把 dev 拖进去等于把刚拆开的域又背回来；dev 的 agent runtime 用 `AgentStore`（memory / jsonl）而非 sqlite。
+- **可复用的是模式**：
+  - 一行配置 + 两个可空字段（`modelKey` / `reasoningEffort`），空 = 跟随 `model.yaml` 默认；写入时 `undefined` = 不动、`null`/'' = 清空；
+  - 一局结束把实际生效模型键写进轮次记录（`agent_turns.model_key` 的做法）— dev 已把 `stepInfo.modelKey` 落到 step 条目；花费/模型键可从这里追溯。
+- **dev 的选择**：只有一个 `assistant`，不需要为它上 sqlite；推荐 `<dev-home>/agent.json`（shape 见 §4.1）。若以后 dev 要多 agent/多线程面 + 历史持久化，再考虑给 `@diy-agent/agent-runtime` 加 sqlite（`node:sqlite`）版 `AgentStore`（store 契约已抽象好）或复用 jsonl store；不建议读 diy2 的 `diy2.db`（跨实例耦合、WAL 并发与 schema 耦合风险）。
+- **与配置页的关系**：配置页（`model.yaml` 的 provider/账号/key/目录/defaultModel）和「会话选哪个模型」（sqlite `agent_bots` / dev 的 agent.json）是两层：前者是模型目录 + 凭据，后者只是选择/覆盖。
