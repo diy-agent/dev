@@ -79,9 +79,57 @@ function buildAgentTools() {
 
 const shellSpec = detectPreferredShell();
 const shellKind = shellSpec.kind === "pwsh" ? "pwsh" : "bash";
+
+/**
+ * 本轮 / 累计花费（USD）：`turn.usage` 报本轮实时值、`run.finished` 落定后并入累计；
+ * 进 snapshot.context.vars.cost（内存，重启清）。
+ *
+ * 为什么不能只看 `run.finished`：runtime 发 `context.changed` 在 `run.finished` 之前，
+ * 那时累计还没更新 → 界面本轮看不到花费。所以 turn.usage 阶段就要把「已定累计 + 本轮」算进去。
+ */
+interface CostState {
+    /** 已收尾轮次的累计（USD） */
+    base: number;
+    /** 本轮已花（turn.usage 的 running.cost，未收尾时在） */
+    run?: number;
+    /** 上一轮收尾金额 */
+    last?: number;
+}
+const agentCosts = new Map<string, CostState>();
+const costTotalOf = (state: CostState): number => state.base + (state.run ?? 0);
 const agentRuntime = createAgentRuntime({
     storeConfig: { kind: "memory" },
     modelStoreConfig: { kind: "file" },
+    hooks: {
+        onEvent: (threadId, event) => {
+            const state = agentCosts.get(threadId) ?? { base: 0 };
+            if (event.type === "turn.usage") {
+                const running = event.running?.cost ?? event.cost;
+                if (typeof running !== "number") return;
+                agentCosts.set(threadId, { ...state, run: running });
+                return;
+            }
+            if (event.type === "run.finished") {
+                const cost = event.cost ?? state.run;
+                if (typeof cost !== "number") return;
+                const { run: _run, ...rest } = state;
+                agentCosts.set(threadId, { ...rest, base: state.base + cost, last: cost });
+            }
+        },
+    },
+    context: (threadId) => {
+        const state = agentCosts.get(threadId);
+        if (state === undefined) return {};
+        return {
+            vars: {
+                cost: {
+                    total: costTotalOf(state),
+                    ...(state.run === undefined ? {} : { run: state.run }),
+                    ...(state.last === undefined ? {} : { last: state.last }),
+                },
+            },
+        };
+    },
     agents: {
         assistant: createSafeAgent({
             id: "assistant",
