@@ -1,0 +1,39 @@
+{
+  "name": "@diy-agent/dev-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "dev 的 agent RPC 接入层：@diy-agent/rpc 声明式契约 + RPC 版 AgentClient + 服务端绑定（取代 HTTP+NDJSON）",
+  "files": [
+    "src/"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "default": "./dist/server.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@diy-agent/agent-client": "file:../../../diy/pkgs.ts/agent/agent-client",
+    "@diy-agent/agent-protocol": "file:../../../diy/pkgs.ts/agent/agent-protocol",
+    "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
+    "zod": "file:../../../diy/node_modules/zod"
+  },
+  "devDependencies": {
+    "@diy-agent/agent-runtime": "file:../../../diy/pkgs.ts/agent/agent-runtime",
+    "@types/node": "^26.1.1",
+    "oxfmt": "^0.57.0",
+    "oxlint": "^1.72.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  }
+}

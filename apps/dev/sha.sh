@@ -112,6 +112,7 @@ _has_app_build() {
 # workbench-ui 那套手写 DOM 布局早已不用（它与 diy2 的 AreaHost 是两套真源）。
 _build_deps() {
   ( cd "$SCRIPT_DIR/../../pkgs/dev-ref" && ./sha.sh build )
+  ( cd "$SCRIPT_DIR/../../pkgs/dev-agent" && ./sha.sh build )
   ( cd "$SCRIPT_DIR/../../pkgs/dev-core" && ./sha.sh build )
   ( cd "$SCRIPT_DIR/../../pkgs/dev-fs" && ./sha.sh build )
   ( cd "$SCRIPT_DIR/../../pkgs/dev-server" && ./sha.sh build )
@@ -169,10 +170,23 @@ _build_renderer() {
 }
 
 # web 形态的服务端（##531）：纯 node，不 import electron
+#
+# `@diy-agent/*` **不能整包外置**：主仓 agent-* / model-runtime 等包 main 指向 ./src/index.ts
+# （无扩展名 import），Node 直接 import 跑不了。只外置有 dist 的 dev-* / rpc / tools / remote；
+# agent-* 交给 esbuild bundle（+ `zod` 外置保单实例，与 rpc 的 zod 补丁同一份）。
+# `--banner` 的 createRequire 是必需的：bundle 里的 CJS 依赖会 require('path') 等内置模块，
+# 不加就报 `Dynamic require of "path" is not supported`。
 _build_server() {
   local d; d="$(_build_dir)"
   run npx esbuild server.ts --bundle --platform=node --format=esm --target=node22 \
-    --external:electron "--external:@diy-agent/*" --outfile="$d/server/index.mjs"
+    --external:electron \
+    "--external:@diy-agent/dev-*" \
+    "--external:@diy-agent/rpc" "--external:@diy-agent/rpc/*" \
+    "--external:@diy-agent/tools" "--external:@diy-agent/tools/*" \
+    "--external:@diy-agent/remote" \
+    --external:zod \
+    "--banner:js=import{createRequire as __cr}from'module';const require=__cr(import.meta.url);" \
+    --outfile="$d/server/index.mjs"
 }
 
 # electron 的其余参数（`--` 之后原样透传）

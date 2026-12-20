@@ -12,11 +12,18 @@
 
 @import "./tokens.css";
 
+/* agent 聊天件（悬浮助手）：shadcn 语义变量 / 共享 chat-view 的普通 CSS。
+   a2ui 围栏扩展暂不挂（Node 侧依赖进 bundle 失败），先不引它的 styles。 */
+@import "@diy-agent/ui-shadcn/styles.css";
+@import "@diy-agent/agent-ui-shadcn/styles.css";
+
 /* 工作台壳的样式与骨架（##531）：`@diy-agent/workbench-shell` 的 theme.css 是**纯 CSS**
    （只有 .wb-* 类，不用 tailwind 工具类），所以直接 @import 即可，不需要 @source 扫它。 */
 @import "@diy-agent/workbench-shell/theme.css";
 
 @source "./";
+@source "../../../../diy/pkgs.ts/ui/agent-ui-shadcn/src";
+@source "../../../../diy/pkgs.ts/ui/shadcn/src";
 
 @theme inline {
     /* 把 M3 语义位接进 tailwind 的工具类：bg-surface / text-on-surface / border-outline … */

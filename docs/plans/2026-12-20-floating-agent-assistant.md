@@ -1,6 +1,20 @@
 # dev 集成悬浮 agent 助手（内存版）— 评估与方案
 
 > 状态：草稿（u2 评估产物）· 2026-12-20 · 批 2 / u2
+> **方向修正（2026-12-20，u3）**：用户已否掉 HTTP+NDJSON 方案 ——「http 的方式不完善，无法完成复杂工作」。
+> 改用 dev 已有的 `@diy-agent/rpc`（同一条 `/rpc` ws 连接，前缀 `diy.dev.agent`）：
+> `pkgs/dev-agent` 包提供契约（api.ts：snapshot unary / command server-stream / cancel unary）、
+> RPC 版 `AgentClient`（client.ts：createRpcAgentClient）与服务端绑定（server.ts：bindAgentRpc）；
+> `apps/dev/server.ts` 在已有 `bind` 里 `bindAgentRpc(binding, { runtime })`，**不新增任何 HTTP 路由**。
+> 下文 §2.1 的 `/api/agent` HTTP 路由 + `createNodeHandler` / `http` 挂载口已作废，以本节为准；
+> 其余（内存 store / 只读 diy2 model 配置 / dev-ui 悬浮窗 / 验证口径）不变。
+>
+> **u4 落地（2026-12-20）**：`pkgs/dev-ui/src/assistant.tsx`（右下角悬浮按钮 + 380×560 面板，
+> `AgentProvider` + `createRpcAgentClient` + `ChatViewSurface`）；`main.tsx` 在 web 形态挂上（Electron 暂不挂）；
+> `web-bridge.ts` 暴露 `binding`（ChannelClientBinding）给同一条 /rpc 的 agent 服务；
+> `index.css` 补 `ui-shadcn` / `agent-ui-shadcn` 的 styles + `@source`。
+> **a2ui 围栏扩展本版没挂**：`@diy-agent/a2ui` 静态带入 `@a2ui/agent`（Node 侧 fs/path），
+> esbuild browser bundle 直接失败；先用共享 chat-view 的纯 Markdown（围栏降级成代码块），后续要图再处理 browser stub / 懒加载。
 > 需求：评估 `~/git/diy/diy` 的 agent SDK 与 `apps/agent-demo`，给出 dev 项目集成 agent 组件的方案；
 > 先做一个悬浮的 bot 助手：内存会话、不落盘存储、模型配置只读 diy2。
 

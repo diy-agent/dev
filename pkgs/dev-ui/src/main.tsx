@@ -12,8 +12,11 @@
  * 它们要服务「同一个渲染入口」这个前提，而壳把界面拆成了导航与内容两个渲染点。
  */
 import { createRoot } from "react-dom/client";
+import type { AgentClient } from "@diy-agent/agent-client";
+import { createRpcAgentClient } from "@diy-agent/dev-agent";
 import type { CommandSession, DevSnapshot, LaunchStatus } from "@diy-agent/dev-core/shared";
 
+import { Assistant } from "./assistant.js";
 import { createDevClient, type PageBridge } from "./client.js";
 import { SnapshotStore } from "./store.js";
 import { SlotRegistry } from "./slots.js";
@@ -26,18 +29,19 @@ type WorkbenchBridge = PageBridge;
 const injected = (window as unknown as { workbench?: WorkbenchBridge }).workbench;
 
 /** 桥的两种来源：Electron 走 preload 注入，浏览器自己连 `/rpc`（`dev web`，##531） */
-async function bridgeOf(): Promise<WorkbenchBridge> {
-    if (injected !== undefined) return injected;
+async function bridgeOf(): Promise<{ bridge: WorkbenchBridge; agentClient?: AgentClient }> {
+    if (injected !== undefined) return { bridge: injected };
     const { createWebBridge } = await import("./web-bridge.js");
     const web = await createWebBridge();
     // dev-fs（`fs.ts`）从 `window.transport` 取传输：web 版接到同一条 ws 上，
     // 文件能力的两形态共用一份代码（与 Electron 版同一个入口）
     (window as unknown as { transport?: unknown }).transport = web.transport;
-    return web.bridge as WorkbenchBridge;
+    // 悬浮助手走同一条 /rpc（`diy.dev.agent`）；Electron 形态没有这条 ws，先不挂助手
+    return { bridge: web.bridge as WorkbenchBridge, agentClient: createRpcAgentClient(web.binding) };
 }
 
 async function boot(): Promise<void> {
-    const bridge = await bridgeOf();
+    const { bridge, agentClient } = await bridgeOf();
     /** 领域式客户端：方法名与入参形状全收在 `client.ts`，组件只谈业务语义 */
     const client = createDevClient(bridge as PageBridge, "dev");
 
@@ -91,6 +95,7 @@ async function boot(): Promise<void> {
         <>
             <Shell ctx={ctx} />
             <Toast />
+            {agentClient === undefined ? null : <Assistant client={agentClient} />}
         </>,
     );
 }

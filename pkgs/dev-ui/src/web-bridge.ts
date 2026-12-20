@@ -16,6 +16,8 @@ export interface WebBridge {
     readonly bridge: PageBridge;
     /** 给 `fs.ts` 用：同一条连接上的 rpc 传输 */
     readonly transport: WsTransport;
+    /** 给 agent RPC 客户端用：同一条连接上的客户端绑定（`diy.dev.agent` 与 web/fs 并列） */
+    readonly binding: ChannelClientBinding;
 }
 
 /** 连本页同源的 `/rpc`（单端口：页面与 rpc 同一个 server） */
@@ -23,13 +25,15 @@ export async function createWebBridge(): Promise<WebBridge> {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = await connectWs(`${scheme}//${location.host}/rpc`, { timeoutMs: 5000 });
     const transport = new WsTransport(ws);
+    const binding = new ChannelClientBinding(transport);
     const client = createScopedClient({
         api: devWebRoutes,
-        client: new ChannelClientBinding(transport),
+        client: binding,
         prefix: DEV_WEB_PREFIX,
     });
     return {
         transport,
+        binding,
         bridge: {
             invoke: (pageId, method, args) => client.page.invoke({ pageId, method, args }) as Promise<unknown>,
         },

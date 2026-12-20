@@ -12,11 +12,17 @@
     "dependencies": {
         "@awesome.me/webawesome": "^3.14.0",
         "@base-ui/react": "^1.9.0",
+        "@diy-agent/agent-protocol": "file:../../../diy/pkgs.ts/agent/agent-protocol",
+        "@diy-agent/agent-runtime": "file:../../../diy/pkgs.ts/agent/agent-runtime",
+        "@diy-agent/dev-agent": "file:../../pkgs/dev-agent",
         "@diy-agent/dev-core": "file:../../pkgs/dev-core",
         "@diy-agent/dev-fs": "file:../../pkgs/dev-fs",
         "@diy-agent/dev-page": "file:../../pkgs/dev-page",
         "@diy-agent/dev-server": "file:../../pkgs/dev-server",
+        "@diy-agent/dev-ui": "file:../../pkgs/dev-ui",
+        "@diy-agent/remote": "file:../../../diy/pkgs.ts/remote/link",
         "@diy-agent/rpc": "file:../../../diy/pkgs.ts/core/rpc",
+        "@diy-agent/tools": "file:../../../diy/pkgs.ts/agent/tools",
         "@diy-agent/workbench": "file:../../../diy/pkgs.ts/ui/workbench",
         "@material/material-color-utilities": "^0.4.0",
         "@material/web": "^2.5.0",
@@ -24,9 +30,7 @@
         "clsx": "^2.1.1",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
-        "tailwindcss": "^4.3.5",
-        "@diy-agent/dev-ui": "file:../../pkgs/dev-ui",
-        "@diy-agent/remote": "file:../../../diy/pkgs.ts/remote/link"
+        "tailwindcss": "^4.3.5"
     },
     "devDependencies": {
         "@types/node": "^26.1.1",
