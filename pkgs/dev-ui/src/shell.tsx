@@ -81,7 +81,7 @@ const AREA_SLOTS = [
 
 export function Shell(props: { ctx: UiContext }) {
     const { ctx } = props;
-    const [chrome, setChrome] = useChrome();
+    const [chrome, setChrome] = useChrome(localStorage);
 
     /**
      * 视图在这里建（不是模块顶层）：`ViewDef.render` 是零参函数，它需要的 `ctx` 得从闭包拿。

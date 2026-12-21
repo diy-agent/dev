@@ -68,7 +68,7 @@ export function bindRefHandlers(binding: ServerBinding, rt: RefRuntime): void {
         sync: async function* () {
             git.requireGit();
             const specs = store.listSpecs(rt.cwd);
-            const now = localISOString();
+            const now = localISOString(new Date());
             const sourceMap: Record<string, store.LockEntry> = {};
             let cloned = 0;
             let pulled = 0;

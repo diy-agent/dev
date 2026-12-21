@@ -13,7 +13,15 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createAgentRuntime, createSafeAgent } from "@diy-agent/agent-runtime";
+import {
+    builtinModelPricing,
+    builtinProviderStrategies,
+    createAgentRuntime,
+    createFileModelStore,
+    createMemoryStore,
+    createSafeAgent,
+    DEFAULT_HUMAN,
+} from "@diy-agent/agent-runtime";
 import { repoRootOf } from "@diy-agent/dev-core";
 import { bindAgentRpc } from "@diy-agent/dev-agent/server";
 import { bindFsHandlers } from "@diy-agent/dev-fs";
@@ -98,8 +106,8 @@ interface CostState {
 const agentCosts = new Map<string, CostState>();
 const costTotalOf = (state: CostState): number => state.base + (state.run ?? 0);
 const agentRuntime = createAgentRuntime({
-    storeConfig: { kind: "memory" },
-    modelStoreConfig: { kind: "file" },
+    store: createMemoryStore(),
+    modelStore: createFileModelStore(),
     hooks: {
         onEvent: (threadId, event) => {
             const state = agentCosts.get(threadId) ?? { base: 0 };
@@ -133,6 +141,9 @@ const agentRuntime = createAgentRuntime({
     agents: {
         assistant: createSafeAgent({
             id: "assistant",
+            pricing: builtinModelPricing(),
+            providerStrategies: builtinProviderStrategies(),
+            human: DEFAULT_HUMAN,
             bot: {
                 id: "dev-assistant",
                 name: "dev 助手",
