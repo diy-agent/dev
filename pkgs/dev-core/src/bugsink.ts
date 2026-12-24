@@ -4,6 +4,8 @@
 // 差别只有一处：它不是可下载的二进制，而是一个 Python venv + Django 应用（安装目录固定，
 // 由选项给，缺省 ~/.diy2/monitor/bugsink）。**安装目录里的 app/（db.sqlite3 等）别删**。
 //
+// 2026-12-24：主 app 里的 DSN 注入/前端监控已移出；Bugsink 完全归 dev 本机工具。
+//
 // 为什么搬来 dev（#101，用户 2026-12-15）：
 //   · 它本来就是 dev 机的本地工具（跟 Jaeger、VictoriaMetrics 同一层）；
 //   · 留在 diy2 的「受管服务」里时，venv 解释器指针一断（mise 换 python 路径）就每 5s 崩一次，

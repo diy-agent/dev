@@ -11,6 +11,7 @@ import { closeSync, createWriteStream, mkdirSync, openSync, readFileSync, readSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CommandSession, LaunchSpec } from "./shared.js";
+import { langfuseExportOf } from "./langfuse.js";
 import type { InstanceRecordLite } from "./instances.js";
 
 /** 跑命令时可继承、但**会误导子进程**的变量：全部剔除（数据根 / 变体 / launch 由这一层决定） */
@@ -28,8 +29,12 @@ const OTEL_ENV = [
 /**
  * 子进程环境：剔除继承的数据根类变量，再叠这条 launch 的（`DIY_INSTANCE_REGISTRY` 保留 = 测试隔离）。
  *
- * `otel`：Jaeger 跑着时传它的 OTLP HTTP 地址 —— 实例的 span 就推到本机调用链库里。
- * **没给就不设**（进程里不出现这三个键，行为与没装 Jaeger 时完全一致）。
+ * 外部观测出口由 dev 决定（主 app 只认标准 OTEL_EXPORTER_OTLP_*）：
+ *   · 配了 Langfuse 凭证（`LANGFUSE_*` 或 `~/.diy2/langfuse.json`，且没 `DIY_DEV_LANGFUSE=0`）
+ *     → 注入 Langfuse 的端点 + Basic 认证头；
+ *   · 否则 Jaeger 跑着时传它的 OTLP HTTP 地址 —— 实例的 span 推到本机调用链库；
+ *   · 都没配 ⇒ 不设任何 OTEL_*（进程里不出现这些键）。
+ * `launch.env` 最后叠（单条 launch 可以自己覆盖）。
  */
 export function launchEnv(
     launch: LaunchSpec,
@@ -47,10 +52,13 @@ export function launchEnv(
     if (home !== undefined && home !== "") env["DIY_HOME"] = home;
     // 注册表靠它把运行时对回 app.yaml 的那一条（匹配键之一）
     env["DIY_LAUNCH"] = launch.id;
-    if (otel !== undefined) {
-        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = otel.endpoint;
-        // 服务名带 launch + 实例名：Jaeger 里按服务筛就能分清是哪一个 worktree / 哪条入口
-        env["OTEL_SERVICE_NAME"] = otel.serviceName ?? `diy2-${launch.id}`;
+    const langfuse = base["DIY_DEV_LANGFUSE"] === "0" ? undefined : langfuseExportOf(base);
+    const endpoint = langfuse?.endpoint ?? otel?.endpoint;
+    if (endpoint !== undefined) {
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = endpoint;
+        if (langfuse !== undefined) env["OTEL_EXPORTER_OTLP_HEADERS"] = langfuse.headers;
+        // 服务名带 launch + 实例名：外部后端里按服务筛就能分清是哪一个 worktree / 哪条入口
+        env["OTEL_SERVICE_NAME"] = otel?.serviceName ?? `diy2-${launch.id}`;
     }
     return { ...env, ...launch.env };
 }

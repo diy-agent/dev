@@ -15,4 +15,5 @@ export * from "./actions.js";
 export * from "./metrics.js";
 export * from "./traces.js";
 export * from "./bugsink.js";
+export * from "./langfuse.js";
 export * from "./events.js";

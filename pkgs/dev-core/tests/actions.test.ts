@@ -136,6 +136,30 @@ describe("DevRunner.watchLog：启动日志接进命令输出面板（##518）",
     });
 });
 
+describe("launchEnv × Langfuse（外部服务归 dev）", () => {
+    const lf = {
+        LANGFUSE_PUBLIC_KEY: "pk-lf-test",
+        LANGFUSE_SECRET_KEY: "sk-lf-test",
+        LANGFUSE_BASE_URL: "https://jp.cloud.langfuse.com",
+    };
+
+    it("配了 LANGFUSE_* ⇒ 注入标准 OTLP 端点 + 头（优先于 Jaeger）", () => {
+        const env = launchEnv(launch(), lf, "/tmp/home", { endpoint: "http://127.0.0.1:4318" });
+        expect(env["OTEL_EXPORTER_OTLP_ENDPOINT"]).toBe("https://jp.cloud.langfuse.com/api/public/otel");
+        expect(env["OTEL_EXPORTER_OTLP_HEADERS"]).toContain("Authorization=Basic ");
+        expect(env["OTEL_EXPORTER_OTLP_HEADERS"]).toContain("x-langfuse-ingestion-version=4");
+        expect(env["OTEL_SERVICE_NAME"]).toBe("diy2-lab");
+    });
+
+    it("DIY_DEV_LANGFUSE=0 ⇒ 回落到 Jaeger（或都不注入）", () => {
+        const env = launchEnv(launch(), { ...lf, DIY_DEV_LANGFUSE: "0" }, "/tmp/home", {
+            endpoint: "http://127.0.0.1:4318",
+        });
+        expect(env["OTEL_EXPORTER_OTLP_ENDPOINT"]).toBe("http://127.0.0.1:4318");
+        expect(env["OTEL_EXPORTER_OTLP_HEADERS"]).toBeUndefined();
+    });
+});
+
 describe("launchEnv × OTel（调用链注入）", () => {
     it("不给 otel ⇒ 进程里不出现任何 OTEL_*（继承来的也要清掉）", () => {
         const env = launchEnv(launch(), {

@@ -25,8 +25,9 @@ dev 启动器里有一块「观测」（底部区域，缺省展开），两个�
   手工起的 prod / 外部实例同样能看。
 - 「调用链」里的「本机 trace」卡片：最近 60 分钟的 trace 列表（时间/实例/根 span/时长/花费）→ 点开看 span 瀑布
   （按 `parentSpanId` 缩进、时长条、token/cost/brief）。
-- **Jaeger v2 是可选外送**（OTLP push）：要让 Jaeger 也收到才需要实例带 `OTEL_EXPORTER_OTLP_ENDPOINT`
-  （dev 启动器起的 launch 会自动注入 `+ OTEL_SERVICE_NAME=diy2-<launch>`；手工起的要重启时自己带）。
+- **Jaeger v2 是可选外送**（OTLP push）：dev 启动器起的 launch 会自动注入 `OTEL_EXPORTER_OTLP_ENDPOINT`
+  （+ `OTEL_SERVICE_NAME=diy2-<launch>`）；若 shell 里配了 `LANGFUSE_*`，dev 会改注入 Langfuse 端点/头
+  （见 `docs/langfuse-export.md`；想强制走 Jaeger 设 `DIY_DEV_LANGFUSE=0`）。手工起的实例自己带标准 `OTEL_*`。
   Jaeger UI 的 Search 页 Service 选 `diy2-<launch>`；列表里只有 `jaeger`（它自己）也算正常。
 - **按 trace_id 找**：`grep <trace_id> <diy2 home>/log/trace/*.jsonl`。
 - span 树：`diy2.turn` → `diy2.step` → `diy2.llm.request` / `diy2.tool.<名>`，另有 `diy2.compact`

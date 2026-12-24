@@ -69,8 +69,8 @@ const metricsManager = new MetricsManager({
  *
  * 运行状态落本仓 `build/bugsink/`（pid / 日志 / status.json）；安装目录（venv + app + db）
  * 仍在设备目录 `~/.diy2/monitor/bugsink`（别删；dev-core 的 BugsinkManager 负责修 venv 解释器链接）。
- * 它和 diy2 的 `monitor-config` 的关系：diy2 仍从自己那份 `service.json`（autoStart=false）读 DSN，
- * 而服务在跑与否看的是 8765 端口健康 —— dev 把 Bugsink 拉起来，diy2 就认领到它。
+ * 2026-12-24 起主 app 不再接 Bugsink（前端监控/DSN 注入已移出；不再读 service.json），
+ * 这里只做本机工具的生命周期管理。
  */
 const bugsinkManager = new BugsinkManager({
     rootDir: join(REPO_ROOT, "build", "bugsink"),

@@ -6,9 +6,9 @@ dev 启动即拉起、意外退出自愈，和 Jaeger（`docs/traces.md`）、Vi
 - 面板：http://127.0.0.1:8765/ （admin / `diy2-bugsink`，项目 `diy-app`）
 - 安装目录：`~/.diy2/monitor/bugsink/`（`venv/` + `app/`：`bugsink_conf.py` + `db.sqlite3`，**别删**）
 - 运行状态：`build/bugsink/`（`bugsink.pid` / `bugsink.log` / `status.json` / `supervisor.json`，.gitignore 收）
-- 谁在用它：diy2 前端 RUM 与未捕获异常（`apps/diy2/src/lib/monitor.ts`）。
-  diy2 里还留着一份 `~/.diy2/services/bugsink/service.json`，但 **`autoStart: false`** ——
-  只为「服务在跑时把 DSN 注入前端」那条读法（`runningServiceDsn`）；diy2 不再拉起/巡检它。
+- 2026-12-24 起：**主 app 不再接 Bugsink**（前端 Sentry/RUM、DSN 注入、外部服务页全部移出）；
+  Bugsink 只是 dev 的本机工具，由本仓管理生命周期。旧主数据根里的 `~/.diy/monitor`、`~/.diy/services`
+  已清理；安装目录按下面重建。
 
 ## CLI
 
